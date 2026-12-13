@@ -31,16 +31,16 @@ describe('auth-token', () => {
     expect(getAuthRole()).toBeNull();
   });
 
-  it('로그아웃하거나 새로 로그인하면 이전 계정의 임시 공고를 제거한다', () => {
-    const values = { companyName: '위버', positionName: '개발자', sourceUrl: '', content: '공고' };
-    usePreparationStore.getState().registerPosting(values);
+  it('로그아웃하거나 새로 로그인하면 이전 계정의 임시 서류를 제거한다', () => {
+    const draft = { questions: [{ id: 'q', question: '지원동기', answer: '답변' }] };
+    usePreparationStore.getState().saveCoverLetter('posting-1', draft);
     clearAccessToken();
-    expect(usePreparationStore.getState().postings).toEqual([]);
+    expect(usePreparationStore.getState().coverLetters).toEqual({});
     expect(sessionStorage.getItem('weiver.preparation.drafts')).toBeNull();
 
-    usePreparationStore.getState().registerPosting(values);
+    usePreparationStore.getState().saveCoverLetter('posting-1', draft);
     setAuthSession('new-account-token', 'APPLICANT');
-    expect(usePreparationStore.getState().postings).toEqual([]);
+    expect(usePreparationStore.getState().coverLetters).toEqual({});
     expect(sessionStorage.getItem('weiver.preparation.drafts')).toBeNull();
   });
 });

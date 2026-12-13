@@ -76,17 +76,18 @@ async function bootstrap() {
           <Route path="/preparation/new" element={<PreparationNewRoute />} />
           <Route path="/preparation/:postingId" element={<PreparationDetailRoute />} />
           <Route path="/preparation/:postingId/edit" element={<PreparationEditRoute />} />
+          {/* key를 주지 않아야 서류 탭을 바꿔도 읽은 공고를 다시 조회하지 않는다. */}
           <Route
             path="/preparation/:postingId/resume"
-            element={<PreparationDocumentRoute key="resume" document="resume" />}
+            element={<PreparationDocumentRoute document="resume" />}
           />
           <Route
             path="/preparation/:postingId/cover-letter"
-            element={<PreparationDocumentRoute key="cover-letter" document="cover-letter" />}
+            element={<PreparationDocumentRoute document="cover-letter" />}
           />
           <Route
             path="/preparation/:postingId/portfolio"
-            element={<PreparationDocumentRoute key="portfolio" document="portfolio" />}
+            element={<PreparationDocumentRoute document="portfolio" />}
           />
         </Route>
         <Route element={<ServiceLayout />}>

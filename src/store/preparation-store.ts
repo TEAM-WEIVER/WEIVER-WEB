@@ -1,11 +1,9 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
-import type { JobPostingDetail } from '@/pages/preparation/_types/job-posting-detail';
 import type { ResumeDraft } from '@/pages/preparation/resume/_model/resume-sections';
 import type { CoverLetterDraft } from '@/pages/preparation/cover-letter/_model/cover-letter';
 import type { PortfolioDraft } from '@/pages/preparation/portfolio/portfolio-editor';
-import type { JobPostingValues } from '@/schemas/job-posting';
 import {
   advanceResumeSource,
   withResumeEntryIds,
@@ -15,15 +13,11 @@ import {
 export type SaveResumeOptions = { source?: ResumeSource };
 
 type PreparationState = {
-  postings: JobPostingDetail[];
   masterResume?: ResumeDraft;
   resumes: Record<string, ResumeDraft>;
   resumeSources: Record<string, ResumeSource>;
   coverLetters: Record<string, CoverLetterDraft>;
   portfolios: Record<string, PortfolioDraft>;
-  registerPosting: (values: JobPostingValues) => string;
-  updatePosting: (id: string, values: JobPostingValues) => void;
-  deletePosting: (id: string) => void;
   saveMasterResume: (draft: ResumeDraft) => void;
   saveResume: (
     postingId: string,
@@ -36,7 +30,6 @@ type PreparationState = {
 };
 
 const initialState = {
-  postings: [],
   masterResume: undefined,
   resumes: {},
   resumeSources: {},
@@ -44,39 +37,14 @@ const initialState = {
   portfolios: {},
 };
 
-function omitPosting<Value>(record: Record<string, Value>, id: string) {
-  return Object.fromEntries(Object.entries(record).filter(([key]) => key !== id));
-}
-
 /** API 계약 확정 전의 탭 단위 임시 데이터. 서버에 등록/저장하지 않는다. */
 export const usePreparationStore = create<PreparationState>()(
   persist(
     (set, get) => ({
       ...initialState,
-      registerPosting: (values) => {
-        const id = crypto.randomUUID();
-        set((state) => ({ postings: [...state.postings, { ...values, id }] }));
-        return id;
-      },
-      updatePosting: (id, values) =>
-        set((state) => ({
-          postings: state.postings.map((posting) =>
-            posting.id === id ? { ...values, id } : posting,
-          ),
-        })),
-      deletePosting: (id) =>
-        set((state) => ({
-          postings: state.postings.filter((posting) => posting.id !== id),
-          resumes: omitPosting(state.resumes, id),
-          resumeSources: omitPosting(state.resumeSources, id),
-          coverLetters: omitPosting(state.coverLetters, id),
-          portfolios: omitPosting(state.portfolios, id),
-        })),
       saveMasterResume: (draft) => set({ masterResume: withResumeEntryIds(draft) }),
       saveResume: (postingId, draft, options) => {
         const previous = get();
-        if (!previous.postings.some(({ id }) => id === postingId))
-          throw new Error('공고를 찾을 수 없어요.');
         const saved = withResumeEntryIds(draft);
         const source = options?.source ?? previous.resumeSources[postingId];
         const nextSource = source ? advanceResumeSource(source, saved) : undefined;
@@ -115,8 +83,7 @@ export const usePreparationStore = create<PreparationState>()(
       version: 1,
       storage: createJSONStorage(() => sessionStorage),
       // TODO(#153): 공고 ID별 서류·마스터본 조회/저장 API로 교체한다.
-      partialize: ({ postings, masterResume, resumes, resumeSources, coverLetters }) => ({
-        postings,
+      partialize: ({ masterResume, resumes, resumeSources, coverLetters }) => ({
         masterResume,
         resumes,
         resumeSources,
@@ -125,8 +92,9 @@ export const usePreparationStore = create<PreparationState>()(
       merge: (persisted, current) => {
         const saved = persisted as Partial<PreparationState> | undefined;
         return {
+          // 이전 버전이 저장한 공고 목록 등은 버리고 서류 임시 데이터만 복원한다.
           ...current,
-          ...saved,
+          coverLetters: saved?.coverLetters ?? {},
           masterResume: saved?.masterResume ? withResumeEntryIds(saved.masterResume) : undefined,
           resumes: Object.fromEntries(
             Object.entries(saved?.resumes ?? {}).map(([id, draft]) => [

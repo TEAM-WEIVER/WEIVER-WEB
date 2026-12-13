@@ -8,6 +8,7 @@ import {
 } from '@/pages/preparation/resume/_model/resume-sections';
 import { usePreparationStore } from '@/store/preparation-store';
 
+import { addJobPosting, allJobPostings, registeredJobPostings } from '../fixtures/job-postings';
 import { reportPostingFixtures } from '../fixtures/report-postings';
 
 const ok = (data: unknown) => HttpResponse.json({ status: 'OK', code: 200, data, message: 'OK' });
@@ -72,11 +73,14 @@ export const homeHandlers = [
     await delay(150);
     if (!isMember()) return unauthorized();
     const state = usePreparationStore.getState();
+    const registered = registeredJobPostings();
     return ok({
-      total: state.postings.length,
-      postings: state.postings.slice(0, 3).map((posting) => ({
-        ...posting,
-        documents: getPostingDocuments(state, posting.id),
+      total: registered.length,
+      postings: registered.slice(0, 3).map(({ postingPublicId, companyName, positionName }) => ({
+        id: postingPublicId,
+        companyName,
+        positionName,
+        documents: getPostingDocuments(state, postingPublicId),
         interviewCount: 0,
       })),
     });
@@ -84,7 +88,12 @@ export const homeHandlers = [
   http.get('*/api/job-postings', async () => {
     if (!isMember()) return unauthorized();
     await delay(150);
-    return ok(reportPostingFixtures.map(({ posting }) => posting));
+    return ok(allJobPostings());
+  }),
+  http.post('*/api/job-postings', async ({ request }) => {
+    if (!isMember()) return unauthorized();
+    const body = (await request.json()) as Parameters<typeof addJobPosting>[0];
+    return ok({ postingPublicId: addJobPosting(body).postingPublicId });
   }),
   http.get('*/api/job-postings/:postingPublicId/interviews', async ({ params }) => {
     if (!isMember()) return unauthorized();
@@ -92,10 +101,13 @@ export const homeHandlers = [
     const entry = reportPostingFixtures.find(
       ({ posting }) => posting.postingPublicId === params.postingPublicId,
     );
-    if (!entry) {
-      return HttpResponse.json({ message: '공고를 찾을 수 없어요.' }, { status: 404 });
-    }
-    return ok(entry.sessions);
+    if (entry) return ok(entry.sessions);
+    const isRegistered = registeredJobPostings().some(
+      ({ postingPublicId }) => postingPublicId === params.postingPublicId,
+    );
+    return isRegistered
+      ? ok([])
+      : HttpResponse.json({ message: '공고를 찾을 수 없어요.' }, { status: 404 });
   }),
   http.post('*/api/inquiries', async ({ request }) => {
     if (!isMember()) return unauthorized();
