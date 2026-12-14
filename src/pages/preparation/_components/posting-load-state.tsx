@@ -2,19 +2,24 @@ import { SectionHeading } from '@/components/common/section-heading';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 
-type PostingLoadStateProps = { status: 'loading' | 'error'; onRetry: () => void };
+type PostingLoadStateProps = {
+  status: 'loading' | 'error';
+  onRetry: () => void;
+  /** 불러오는 대상. 기본은 공고 */
+  subject?: string;
+};
 
-/** 공고를 확인해야 진입할 수 있는 화면의 로딩·실패 상태 */
-export function PostingLoadState({ status, onRetry }: PostingLoadStateProps) {
+/** 공고(또는 공고의 서류)를 확인해야 진입할 수 있는 화면의 로딩·실패 상태 */
+export function PostingLoadState({ status, onRetry, subject = '공고' }: PostingLoadStateProps) {
   if (status === 'loading')
     return (
       <main
         className="flex min-h-60 items-center justify-center gap-3"
         role="status"
-        aria-label="공고 불러오는 중"
+        aria-label={`${subject} 불러오는 중`}
       >
         <Spinner />
-        공고를 불러오고 있어요.
+        {subject}를 불러오고 있어요.
       </main>
     );
   return (
@@ -22,7 +27,7 @@ export function PostingLoadState({ status, onRetry }: PostingLoadStateProps) {
       <div role="alert">
         <SectionHeading
           as="h1"
-          title="공고를 불러오지 못했어요."
+          title={`${subject}를 불러오지 못했어요.`}
           description="잠시 후 다시 시도해주세요."
         />
       </div>

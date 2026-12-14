@@ -1,3 +1,4 @@
+import type { DocumentStatus } from '@/lib/document-progress';
 import type { JobPostingValues } from '@/schemas/job-posting';
 
 /** 화면 구성용 모델. 백엔드 DTO가 확정되면 API 어댑터에서 변환한다. */
@@ -9,7 +10,8 @@ export type JobPostingDetail = JobPostingSummary & Pick<JobPostingValues, 'sourc
 
 export type ApplicationDocument = {
   kind: 'resume' | 'coverLetter' | 'portfolio';
-  status: 'notStarted' | 'inProgress' | 'complete';
+  /** 조회 중·실패로 알 수 없으면 생략한다. */
+  status?: DocumentStatus;
   required: boolean;
 };
 

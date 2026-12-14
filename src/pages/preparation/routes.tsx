@@ -4,7 +4,9 @@ import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { BackButton } from '@/components/common/back-button';
 import type { EditorDocument } from '@/components/common/DocumentEditorLayout';
 import { useApiResource } from '@/hooks/use-api-resource';
+import { useCoverLetter, type CoverLetterState } from '@/hooks/use-cover-letter';
 import { useJobPosting } from '@/hooks/use-job-posting';
+import { toCoverLetterDocumentStatus } from '@/lib/cover-letter-api';
 import { createJobPosting, loadJobPostings } from '@/lib/job-posting-api';
 import {
   PREPARATION_PATH,
@@ -36,11 +38,25 @@ function draftSaved() {
   toast.add({ type: 'success', title: '임시 저장했어요.' });
 }
 
-function usePostingDocuments(postingId: string) {
+function coverLetterSaved() {
+  toast.add({ type: 'success', title: '저장했어요.' });
+}
+
+function coverLetterSaveFailed() {
+  toast.add({ type: 'error', title: '저장하지 못했어요. 다시 시도해주세요.' });
+}
+
+/** 자기소개서 상태는 서버 조회가 끝났을 때만 쓴다. 조회 중·실패면 상태 배지를 숨긴다. */
+function usePostingDocuments(postingId: string, coverLetter: CoverLetterState) {
   const resumes = usePreparationStore((state) => state.resumes);
-  const coverLetters = usePreparationStore((state) => state.coverLetters);
   const portfolios = usePreparationStore((state) => state.portfolios);
-  return getPostingDocuments({ resumes, coverLetters, portfolios }, postingId);
+  return getPostingDocuments(
+    { resumes, portfolios },
+    postingId,
+    coverLetter.status === 'ready'
+      ? toCoverLetterDocumentStatus(coverLetter.coverLetter.status)
+      : undefined,
+  );
 }
 
 function MissingPosting() {
@@ -98,7 +114,8 @@ export function PreparationDetailRoute() {
   const navigate = useNavigate();
   const list = useApiResource(loadJobPostings);
   const { state: posting, retry } = useJobPosting(postingId);
-  const documents = usePostingDocuments(postingId);
+  const { state: coverLetter } = useCoverLetter(postingId);
+  const documents = usePostingDocuments(postingId, coverLetter);
 
   let detail: PostingDetailState;
   if (posting.status === 'notFound') detail = posting;
@@ -146,21 +163,35 @@ export function PreparationDocumentRoute({ document }: { document: EditorDocumen
   const masterResume = usePreparationStore((state) => state.masterResume);
   const resume = usePreparationStore((state) => state.resumes[postingId]);
   const resumeSource = usePreparationStore((state) => state.resumeSources[postingId]);
-  const coverLetter = usePreparationStore((state) => state.coverLetters[postingId]);
   const portfolio = usePreparationStore((state) => state.portfolios[postingId]);
-  const documents = usePostingDocuments(postingId);
+  const {
+    state: coverLetter,
+    retry: retryCoverLetter,
+    save: saveCoverLetter,
+  } = useCoverLetter(postingId);
+  const documents = usePostingDocuments(postingId, coverLetter);
   const [error, setError] = useState('');
   // 서류 탭을 바꿔도 이 라우트는 유지되므로 이전 서류의 저장 실패 문구를 지운다.
   const editorKey = `${postingId}/${document}`;
   const [errorKey, setErrorKey] = useState(editorKey);
+  // 저장 응답 전에 편집기를 벗어났는지 확인한다. 벗어났으면 에디터 대신 토스트로 실패를 알린다.
+  const activeEditor = useRef<string | null>(editorKey);
+  useEffect(() => {
+    activeEditor.current = editorKey;
+    return () => {
+      activeEditor.current = null;
+    };
+  }, [editorKey]);
   if (errorKey !== editorKey) {
     setErrorKey(editorKey);
     setError('');
   }
   const statuses = Object.fromEntries(
-    documents.map(({ kind, status }) => [documentId[kind], status]),
+    documents.map(({ kind, status }) => [documentId[kind], status ?? null]),
   );
   if (postingState.status === 'notFound') return <MissingPosting />;
+  // 조회에 성공하기 전에는 자기소개서 편집기를 보이지 않는다(빈 문항으로 덮어쓰기 방지).
+  if (document === 'cover-letter' && coverLetter.status === 'notFound') return <MissingPosting />;
   if (postingState.status !== 'ready')
     return <PostingLoadState status={postingState.status} onRetry={retry} />;
   const { posting } = postingState;
@@ -205,15 +236,30 @@ export function PreparationDocumentRoute({ document }: { document: EditorDocumen
           }}
         />
       ) : document === 'cover-letter' ? (
-        <CoverLetterEditor
-          key={postingId}
-          initialQuestions={coverLetter?.questions}
-          statuses={statuses}
-          onDocumentChange={onDocumentChange}
-          onSaveDraft={(draft) =>
-            save(() => usePreparationStore.getState().saveCoverLetter(postingId, draft))
-          }
-        />
+        coverLetter.status === 'ready' ? (
+          <CoverLetterEditor
+            key={postingId}
+            initialQuestions={coverLetter.coverLetter.questions}
+            statuses={statuses}
+            onDocumentChange={onDocumentChange}
+            onSave={async (draft) => {
+              const key = editorKey;
+              try {
+                await saveCoverLetter(draft);
+              } catch (saveError) {
+                if (activeEditor.current !== key) coverLetterSaveFailed();
+                throw saveError;
+              }
+              coverLetterSaved();
+            }}
+          />
+        ) : (
+          <PostingLoadState
+            status={coverLetter.status === 'error' ? 'error' : 'loading'}
+            subject="자기소개서"
+            onRetry={retryCoverLetter}
+          />
+        )
       ) : (
         <PortfolioEditor
           key={postingId}

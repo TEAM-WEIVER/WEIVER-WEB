@@ -39,8 +39,8 @@ export function ApplicationDocumentsSummary({
       <ul className="border-border-light divide-border-light divide-y rounded-xl border bg-white px-4">
         {documents.map(({ kind, status, required }) => {
           const { label, icon: Icon } = documentKinds[kind];
-          const state = statuses[status];
-          const action = status === 'notStarted' ? '작성하기' : '수정하기';
+          const state = status ? statuses[status] : null;
+          const action = status && status !== 'notStarted' ? '수정하기' : '작성하기';
           return (
             <li key={kind} className="flex flex-wrap items-center gap-2 py-3">
               <span className="bg-bg-tertiary text-text-secondary rounded-lg p-2">
@@ -50,7 +50,7 @@ export function ApplicationDocumentsSummary({
                 {label}
                 {required ? <span aria-label="필수"> *</span> : null}
               </span>
-              <Badge className={state.className}>{state.label}</Badge>
+              {state ? <Badge className={state.className}>{state.label}</Badge> : null}
               <Button
                 type="button"
                 variant="outline"

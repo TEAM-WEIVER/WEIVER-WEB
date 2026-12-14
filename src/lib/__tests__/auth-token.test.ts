@@ -32,15 +32,15 @@ describe('auth-token', () => {
   });
 
   it('로그아웃하거나 새로 로그인하면 이전 계정의 임시 서류를 제거한다', () => {
-    const draft = { questions: [{ id: 'q', question: '지원동기', answer: '답변' }] };
-    usePreparationStore.getState().saveCoverLetter('posting-1', draft);
+    const draft = { education: [], career: [], certifications: [], awards: [] };
+    usePreparationStore.getState().saveResume('posting-1', draft);
     clearAccessToken();
-    expect(usePreparationStore.getState().coverLetters).toEqual({});
+    expect(usePreparationStore.getState().resumes).toEqual({});
     expect(sessionStorage.getItem('weiver.preparation.drafts')).toBeNull();
 
-    usePreparationStore.getState().saveCoverLetter('posting-1', draft);
+    usePreparationStore.getState().saveResume('posting-1', draft);
     setAuthSession('new-account-token', 'APPLICANT');
-    expect(usePreparationStore.getState().coverLetters).toEqual({});
+    expect(usePreparationStore.getState().resumes).toEqual({});
     expect(sessionStorage.getItem('weiver.preparation.drafts')).toBeNull();
   });
 });

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { mockCoverLetterApis } from './mocks/cover-letter';
 import { mockInterviewSocket } from './mocks/interview-socket';
 import { mockJobPostingApis } from './mocks/job-postings';
 
@@ -20,7 +21,7 @@ test.beforeEach(async ({ page }) => {
 
 async function mockMember(page: Page) {
   const socket = await mockInterviewSocket(page);
-  await mockJobPostingApis(page, [
+  const { postings } = await mockJobPostingApis(page, [
     {
       postingPublicId: 'guide-posting',
       companyName: '위버',
@@ -28,6 +29,8 @@ async function mockMember(page: Page) {
       description: 'React 서비스 개발',
     },
   ]);
+  // 공고 상세가 자기소개서 상태를 조회한다.
+  await mockCoverLetterApis(page, () => postings.map(({ postingPublicId }) => postingPublicId));
   await page.addInitScript(() => {
     sessionStorage.setItem('weiver.auth.role', 'APPLICANT');
     const inspection: MediaInspection = { requests: [], streams: [] };

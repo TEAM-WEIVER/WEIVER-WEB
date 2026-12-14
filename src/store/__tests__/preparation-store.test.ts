@@ -124,9 +124,7 @@ describe('공고별 서류와 마스터본 분리', () => {
   it('공고 ID별 서류를 분리해 보관한다', () => {
     const state = usePreparationStore.getState();
     for (const id of ['posting-a', 'posting-b']) {
-      state.saveCoverLetter(id, {
-        questions: [{ id: `question-${id}`, question: id, answer: '답변' }],
-      });
+      state.saveResume(id, { ...master, education: [{ ...master.education[0], school: id }] });
       state.savePortfolio(id, {
         items: [],
         editingItem: {
@@ -137,7 +135,7 @@ describe('공고별 서류와 마스터본 분리', () => {
       });
     }
     const current = usePreparationStore.getState();
-    expect(current.coverLetters['posting-a'].questions[0].question).toBe('posting-a');
+    expect(current.resumes['posting-a'].education[0].school).toBe('posting-a');
     expect(current.portfolios['posting-b'].editingItem?.file?.name).toBe('posting-b.pdf');
   });
 
@@ -146,11 +144,17 @@ describe('공고별 서류와 마스터본 분리', () => {
       'weiver.preparation.drafts',
       JSON.stringify({
         version: 1,
-        state: { postings: [{ id: 'old' }], resumes: { old: master }, coverLetters: {} },
+        state: {
+          postings: [{ id: 'old' }],
+          resumes: { old: master },
+          coverLetters: { old: { questions: [{ id: 'q', question: '문항', answer: '답변' }] } },
+        },
       }),
     );
     await usePreparationStore.persist.rehydrate();
     expect(usePreparationStore.getState()).not.toHaveProperty('postings');
+    // 자기소개서는 서버가 원본이므로 이전 탭 저장값을 복원하지 않는다(#250).
+    expect(usePreparationStore.getState()).not.toHaveProperty('coverLetters');
     expect(usePreparationStore.getState().resumes.old).toEqual(master);
     expect(usePreparationStore.getState().portfolios).toEqual({});
   });
