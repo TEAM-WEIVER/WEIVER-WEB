@@ -1,6 +1,8 @@
 import { delay, http, HttpResponse } from 'msw';
 
+import { toCoverLetterDocumentStatus, type CoverLetterStatus } from '@/lib/cover-letter-api';
 import { getPostingDocuments } from '@/lib/preparation-documents';
+import { ANSWER_MAX_LENGTH } from '@/pages/preparation/cover-letter/_model/cover-letter';
 import { hasMasterResume } from '@/pages/preparation/resume/_model/master-resume';
 import {
   resumeSections,
@@ -8,6 +10,7 @@ import {
 } from '@/pages/preparation/resume/_model/resume-sections';
 import { usePreparationStore } from '@/store/preparation-store';
 
+import { addJobPosting, allJobPostings, registeredJobPostings } from '../fixtures/job-postings';
 import { reportPostingFixtures } from '../fixtures/report-postings';
 
 const ok = (data: unknown) => HttpResponse.json({ status: 'OK', code: 200, data, message: 'OK' });
@@ -31,6 +34,43 @@ function isDraft(value: unknown): value is ResumeDraft {
     );
   });
 }
+
+type MockEssay = { status: CoverLetterStatus; items: { question: string; answer: string }[] };
+const ESSAY_STORAGE_KEY = 'weiver.mock.essays';
+
+/** 개발 mock의 공고별 자기소개서. 공고 목록처럼 탭에서만 유지한다. */
+function savedEssays(): Record<string, MockEssay> {
+  return JSON.parse(sessionStorage.getItem(ESSAY_STORAGE_KEY) ?? '{}');
+}
+
+function essayOf(postingId: string): MockEssay {
+  return savedEssays()[postingId] ?? { status: 'EMPTY', items: [] };
+}
+
+function isPosting(postingId: unknown) {
+  return allJobPostings().some((posting) => posting.postingPublicId === postingId);
+}
+
+function isEssayItems(value: unknown): value is MockEssay['items'] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every(
+      (item) =>
+        typeof item?.question === 'string' &&
+        typeof item?.answer === 'string' &&
+        item.question.trim() &&
+        item.answer.trim() &&
+        [...item.answer].length <= ANSWER_MAX_LENGTH,
+    )
+  );
+}
+
+const postingNotFound = () =>
+  HttpResponse.json(
+    { errorCode: 'JOB_POSTING_NOT_FOUND', message: '공고를 찾을 수 없어요.' },
+    { status: 404 },
+  );
 
 /** 개발 모드 전용 HTTP mock. #203의 탭 단위 보관소를 mock DB로 공유한다. */
 export const homeHandlers = [
@@ -72,11 +112,18 @@ export const homeHandlers = [
     await delay(150);
     if (!isMember()) return unauthorized();
     const state = usePreparationStore.getState();
+    const registered = registeredJobPostings();
     return ok({
-      total: state.postings.length,
-      postings: state.postings.slice(0, 3).map((posting) => ({
-        ...posting,
-        documents: getPostingDocuments(state, posting.id),
+      total: registered.length,
+      postings: registered.slice(0, 3).map(({ postingPublicId, companyName, positionName }) => ({
+        id: postingPublicId,
+        companyName,
+        positionName,
+        documents: getPostingDocuments(
+          state,
+          postingPublicId,
+          toCoverLetterDocumentStatus(essayOf(postingPublicId).status),
+        ),
         interviewCount: 0,
       })),
     });
@@ -84,7 +131,12 @@ export const homeHandlers = [
   http.get('*/api/job-postings', async () => {
     if (!isMember()) return unauthorized();
     await delay(150);
-    return ok(reportPostingFixtures.map(({ posting }) => posting));
+    return ok(allJobPostings());
+  }),
+  http.post('*/api/job-postings', async ({ request }) => {
+    if (!isMember()) return unauthorized();
+    const body = (await request.json()) as Parameters<typeof addJobPosting>[0];
+    return ok({ postingPublicId: addJobPosting(body).postingPublicId });
   }),
   http.get('*/api/job-postings/:postingPublicId/interviews', async ({ params }) => {
     if (!isMember()) return unauthorized();
@@ -92,10 +144,37 @@ export const homeHandlers = [
     const entry = reportPostingFixtures.find(
       ({ posting }) => posting.postingPublicId === params.postingPublicId,
     );
-    if (!entry) {
-      return HttpResponse.json({ message: '공고를 찾을 수 없어요.' }, { status: 404 });
-    }
-    return ok(entry.sessions);
+    if (entry) return ok(entry.sessions);
+    const isRegistered = registeredJobPostings().some(
+      ({ postingPublicId }) => postingPublicId === params.postingPublicId,
+    );
+    return isRegistered
+      ? ok([])
+      : HttpResponse.json({ message: '공고를 찾을 수 없어요.' }, { status: 404 });
+  }),
+  http.get('*/api/job-postings/:postingPublicId/essay', async ({ params }) => {
+    if (!isMember()) return unauthorized();
+    if (!isPosting(params.postingPublicId)) return postingNotFound();
+    await delay(150);
+    const { status, items } = essayOf(String(params.postingPublicId));
+    return ok({ status, hasFinal: status === 'FINAL', items });
+  }),
+  http.put('*/api/job-postings/:postingPublicId/essay', async ({ params, request }) => {
+    if (!isMember()) return unauthorized();
+    if (!isPosting(params.postingPublicId)) return postingNotFound();
+    const body = (await request.json()) as { items?: unknown };
+    if (!isEssayItems(body.items))
+      return HttpResponse.json(
+        { errorCode: 'VALIDATION_FAILED', message: '입력값을 확인해주세요.' },
+        { status: 400 },
+      );
+    await delay(250);
+    const essay: MockEssay = { status: 'FINAL', items: body.items };
+    sessionStorage.setItem(
+      ESSAY_STORAGE_KEY,
+      JSON.stringify({ ...savedEssays(), [String(params.postingPublicId)]: essay }),
+    );
+    return ok({ ...essay, hasFinal: true });
   }),
   http.post('*/api/inquiries', async ({ request }) => {
     if (!isMember()) return unauthorized();

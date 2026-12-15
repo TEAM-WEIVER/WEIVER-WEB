@@ -10,11 +10,13 @@ import {
 export function QuestionCard({
   entry,
   editDisabled,
+  deleteDisabled,
   onEdit,
   onDelete,
 }: {
   entry: CoverLetterQuestion;
   editDisabled: boolean;
+  deleteDisabled?: boolean;
   onEdit: () => void;
   onDelete: () => void;
 }) {
@@ -37,6 +39,7 @@ export function QuestionCard({
           onEdit={onEdit}
           onDelete={onDelete}
           editDisabled={editDisabled}
+          deleteDisabled={deleteDisabled}
         />
       </div>
       <p className="text-body3 border-border-light bg-bg-secondary text-text-secondary rounded-lg border p-4 wrap-anywhere whitespace-pre-wrap">

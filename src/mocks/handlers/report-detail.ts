@@ -7,6 +7,7 @@ import {
   reportAnalysisA,
   reportAnalysisB,
 } from '../fixtures/report-analysis';
+import { allJobPostings } from '../fixtures/job-postings';
 import { dataEngineerSessionIds, reportPostingFixtures } from '../fixtures/report-postings';
 
 const dataEngineerReports: Record<string, InterviewReport> = {
@@ -39,10 +40,15 @@ export const reportDetailHandlers = [
   }),
   http.get('*/api/job-postings/:postingId', ({ params }) => {
     if (!isMember()) return unauthorized();
-    const entry = reportPostingFixtures.find(
-      ({ posting }) => posting.postingPublicId === params.postingId,
+    const posting = allJobPostings().find(
+      ({ postingPublicId }) => postingPublicId === params.postingId,
     );
-    return entry ? ok(entry.posting) : notFound();
+    return posting
+      ? ok(posting)
+      : HttpResponse.json(
+          { errorCode: 'JOB_POSTING_NOT_FOUND', message: '공고를 찾을 수 없어요.' },
+          { status: 404 },
+        );
   }),
   http.get('*/api/job-postings/:postingId/resume', ({ params }) => {
     if (!isMember()) return unauthorized();

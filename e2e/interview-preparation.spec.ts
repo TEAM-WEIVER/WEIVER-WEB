@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
+import { mockCoverLetterApis } from './mocks/cover-letter';
 import { mockInterviewSocket } from './mocks/interview-socket';
+import { mockJobPostingApis } from './mocks/job-postings';
 
 test.use({
   launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] },
@@ -19,27 +21,18 @@ test.beforeEach(async ({ page }) => {
 
 async function mockMember(page: Page) {
   const socket = await mockInterviewSocket(page);
+  const { postings } = await mockJobPostingApis(page, [
+    {
+      postingPublicId: 'guide-posting',
+      companyName: '위버',
+      positionName: '프론트엔드 개발자',
+      description: 'React 서비스 개발',
+    },
+  ]);
+  // 공고 상세가 자기소개서 상태를 조회한다.
+  await mockCoverLetterApis(page, () => postings.map(({ postingPublicId }) => postingPublicId));
   await page.addInitScript(() => {
     sessionStorage.setItem('weiver.auth.role', 'APPLICANT');
-    sessionStorage.setItem(
-      'weiver.preparation.drafts',
-      JSON.stringify({
-        version: 1,
-        state: {
-          postings: [
-            {
-              id: 'guide-posting',
-              companyName: '위버',
-              positionName: '프론트엔드 개발자',
-              content: 'React 서비스 개발',
-              sourceUrl: '',
-            },
-          ],
-          resumes: {},
-          coverLetters: {},
-        },
-      }),
-    );
     const inspection: MediaInspection = { requests: [], streams: [] };
     window.guideMedia = inspection;
     const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);

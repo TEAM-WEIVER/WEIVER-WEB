@@ -3,22 +3,22 @@ import { Link, useNavigate, useParams } from 'react-router';
 
 import { ProtectedRouteGuard } from '@/components/common/protected-route-guard';
 import { useInterviewDeviceChecks } from '@/hooks/use-interview-device-checks';
+import { useJobPosting } from '@/hooks/use-job-posting';
 import { PREPARATION_PATH, postingPath } from '@/lib/preparation-paths';
-import { usePreparationStore } from '@/store/preparation-store';
 import { useInterviewStore } from '@/store/interview-store';
+import { PostingLoadState } from '@/pages/preparation/_components/posting-load-state';
+import type { JobPostingDetail } from '@/pages/preparation/_types/job-posting-detail';
 
 import { InterviewSession } from '../session/session';
 
 import { InterviewPreparationGuide } from './guide';
 
-function ConnectedGuide({ postingId }: { postingId: string }) {
+function ConnectedGuide({ posting }: { posting: JobPostingDetail }) {
+  const postingId = posting.id;
   const navigate = useNavigate();
   const [started, setStarted] = useState(false);
   const devices = useInterviewDeviceChecks({ requestTimeoutMs: started ? 10_000 : undefined });
-  const posting = usePreparationStore((state) =>
-    state.postings.find((item) => item.id === postingId),
-  );
-  if (started && posting)
+  if (started)
     return (
       <InterviewSession
         companyName={posting.companyName}
@@ -42,10 +42,8 @@ function ConnectedGuide({ postingId }: { postingId: string }) {
 
 function InterviewPreparationContent() {
   const { postingId = '' } = useParams();
-  const exists = usePreparationStore((state) =>
-    state.postings.some((posting) => posting.id === postingId),
-  );
-  if (!exists)
+  const { state, retry } = useJobPosting(postingId);
+  if (state.status === 'notFound')
     return (
       <main className="mx-auto max-w-3xl space-y-4 px-6 py-16">
         <h1 className="text-h2">공고를 찾을 수 없어요.</h1>
@@ -55,7 +53,8 @@ function InterviewPreparationContent() {
         </Link>
       </main>
     );
-  return <ConnectedGuide key={postingId} postingId={postingId} />;
+  if (state.status !== 'ready') return <PostingLoadState status={state.status} onRetry={retry} />;
+  return <ConnectedGuide key={postingId} posting={state.posting} />;
 }
 
 export default function InterviewPreparationPage() {

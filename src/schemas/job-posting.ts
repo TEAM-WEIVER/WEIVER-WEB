@@ -1,8 +1,16 @@
 import { z } from 'zod';
 
 export const jobPostingSchema = z.object({
-  companyName: z.string().trim().min(1, '회사명을 입력해주세요.'),
-  positionName: z.string().trim().min(1, '포지션명을 입력해주세요.'),
+  companyName: z
+    .string()
+    .trim()
+    .min(1, '회사명을 입력해주세요.')
+    .max(255, '회사명은 255자 이하로 입력해주세요.'),
+  positionName: z
+    .string()
+    .trim()
+    .min(1, '포지션명을 입력해주세요.')
+    .max(255, '포지션명은 255자 이하로 입력해주세요.'),
   sourceUrl: z
     .string()
     .trim()
