@@ -5,6 +5,7 @@ type DocumentItemActionsProps = {
   onEdit: () => void;
   onDelete: () => void;
   editDisabled?: boolean;
+  deleteDisabled?: boolean;
 };
 
 export function DocumentItemActions({
@@ -12,6 +13,7 @@ export function DocumentItemActions({
   onEdit,
   onDelete,
   editDisabled,
+  deleteDisabled,
 }: DocumentItemActionsProps) {
   return (
     <div className="flex shrink-0 items-center gap-2">
@@ -31,6 +33,7 @@ export function DocumentItemActions({
         variant="ghost"
         className="text-body3 text-error hover:text-error h-8 px-2"
         aria-label={`${itemTitle} 삭제`}
+        disabled={deleteDisabled}
         onClick={onDelete}
       >
         삭제

@@ -1,3 +1,4 @@
+import type { DocumentStatus } from '@/lib/document-progress';
 import type {
   ApplicationDocument,
   JobPostingSummary,
@@ -11,7 +12,7 @@ export type HomeSectionState<Data> =
   | { status: 'unavailable' };
 
 export type ResumeSummary = {
-  status: ApplicationDocument['status'];
+  status: DocumentStatus;
   required?: boolean;
 };
 

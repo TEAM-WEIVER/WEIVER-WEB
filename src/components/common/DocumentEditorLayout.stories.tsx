@@ -88,3 +88,24 @@ export const MasterResume: Story = {
     await expect(canvas.queryByText('포트폴리오')).not.toBeInTheDocument();
   },
 };
+
+export const UnknownStatus: Story = {
+  name: '상태를 모르는 서류',
+  args: { statuses: { 'cover-letter': null } },
+  play: async ({ canvas }) => {
+    const coverLetterTab = canvas.getByRole('button', { name: /자기소개서/ });
+    await expect(coverLetterTab).toHaveTextContent(/^자기소개서$/);
+    await expect(canvas.getByRole('button', { name: /포트폴리오/ })).toHaveTextContent('미작성');
+  },
+};
+
+export const Saving: Story = {
+  name: '저장 중',
+  args: { isSaving: true, saveLabel: '저장' },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole('button', { name: '저장' })).toBeDisabled();
+    const coverLetterTab = canvas.getByRole('button', { name: /자기소개서/ });
+    await expect(coverLetterTab).toBeDisabled();
+    await expect(canvas.getByRole('button', { name: /포트폴리오/ })).toBeDisabled();
+  },
+};

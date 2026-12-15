@@ -1,4 +1,6 @@
+import { mockCoverLetterApis, type MockEssay } from './mocks/cover-letter';
 import { mockHomeApis } from './mocks/home-api';
+import { mockJobPostingApis, type MockJobPosting } from './mocks/job-postings';
 import { mockReportApis, reportPostings } from './mocks/report-api';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -8,6 +10,17 @@ const posting = {
   positionName: '프론트엔드 개발자',
   sourceUrl: '',
   content: 'React 서비스 개발',
+};
+const serverPosting: MockJobPosting = {
+  postingPublicId: posting.id,
+  companyName: posting.companyName,
+  positionName: posting.positionName,
+  description: posting.content,
+};
+const otherPosting: MockJobPosting = {
+  ...serverPosting,
+  postingPublicId: 'posting-2',
+  companyName: '다른 기업',
 };
 const education = {
   level: '대학교 (4년제)',
@@ -21,22 +34,33 @@ const education = {
 };
 const masterResume = { education: [education], career: [], certifications: [], awards: [] };
 
-async function mockMember(page: Page, withMaster = false, withPosting = true) {
+async function mockMember(
+  page: Page,
+  withMaster = false,
+  postings: MockJobPosting[] = [serverPosting],
+  essays: Record<string, MockEssay> = {},
+) {
   await mockHomeApis(page, withMaster ? masterResume : null);
+  const api = await mockJobPostingApis(page, postings);
+  const essay = await mockCoverLetterApis(
+    page,
+    () => api.postings.map(({ postingPublicId }) => postingPublicId),
+    essays,
+  );
   await page.addInitScript(
-    ({ master, postings }) => {
+    (master) => {
       sessionStorage.setItem('weiver.auth.role', 'APPLICANT');
       if (!sessionStorage.getItem('weiver.preparation.drafts')) {
         sessionStorage.setItem(
           'weiver.preparation.drafts',
           JSON.stringify({
             version: 1,
-            state: { postings, masterResume: master, resumes: {}, coverLetters: {} },
+            state: { masterResume: master, resumes: {} },
           }),
         );
       }
     },
-    { master: withMaster ? masterResume : undefined, postings: withPosting ? [posting] : [] },
+    withMaster ? masterResume : undefined,
   );
   await page.route('**/api/auth/csrf', (route) =>
     route.fulfill({ json: { data: { csrfToken: 'mock-csrf' } } }),
@@ -47,6 +71,7 @@ async function mockMember(page: Page, withMaster = false, withPosting = true) {
   await page.route('**/api/applicants', (route) =>
     route.fulfill({ json: { data: { ApplicantDTO: { name: '김위버' } } } }),
   );
+  return { ...api, essay };
 }
 
 async function registerPosting(page: Page, companyName = '새 공고') {
@@ -56,7 +81,8 @@ async function registerPosting(page: Page, companyName = '새 공고') {
     .getByRole('textbox', { name: '채용 공고 내용 *', exact: true })
     .fill('React 서비스 개발');
   await page.getByRole('button', { name: '공고 등록하기' }).click();
-  await expect(page).toHaveURL(/\/preparation\/[^/]+$/);
+  // 등록 응답 전의 `/preparation/new`를 상세 주소로 읽지 않는다.
+  await expect(page).toHaveURL(/\/preparation\/(?!new$)[^/]+$/);
   return new URL(page.url()).pathname;
 }
 
@@ -337,32 +363,20 @@ test('홈에서 지원서류와 면접 횟수를 확인하고 선택한 공고�
 
 async function seedIndependentDocuments(page: Page) {
   await page.goto('/preparation');
-  await page.evaluate(
-    ({ master, posting }) => {
-      const data = JSON.parse(sessionStorage.getItem('weiver.preparation.drafts')!);
-      data.state.postings.push({ ...posting, id: 'posting-2', companyName: '다른 기업' });
-      data.state.resumes = {
-        'posting-1': { ...master, education: [{ ...master.education[0], school: '공고 A 학교' }] },
-        'posting-2': { ...master, education: [{ ...master.education[0], school: '공고 B 학교' }] },
-      };
-      data.state.coverLetters = {
-        'posting-1': {
-          questions: [{ id: 'question-a', question: '공고 A 지원동기', answer: 'A의 답변' }],
-        },
-        'posting-2': {
-          questions: [{ id: 'question-b', question: '공고 B 지원동기', answer: 'B의 답변' }],
-        },
-      };
-      sessionStorage.setItem('weiver.preparation.drafts', JSON.stringify(data));
-    },
-    { master: masterResume, posting },
-  );
+  await page.evaluate((master) => {
+    const data = JSON.parse(sessionStorage.getItem('weiver.preparation.drafts')!);
+    data.state.resumes = {
+      'posting-1': { ...master, education: [{ ...master.education[0], school: '공고 A 학교' }] },
+      'posting-2': { ...master, education: [{ ...master.education[0], school: '공고 B 학교' }] },
+    };
+    sessionStorage.setItem('weiver.preparation.drafts', JSON.stringify(data));
+  }, masterResume);
 }
 
 test('공고 저장본을 우선 표시하고 마스터본 덮어쓰기는 확인·저장 후에만 반영한다', async ({
   page,
 }) => {
-  await mockMember(page, true);
+  await mockMember(page, true, [serverPosting, otherPosting]);
   await seedIndependentDocuments(page);
   await page.goto('/preparation/posting-1/resume');
   await expect(page.getByRole('heading', { name: /공고 A 학교/ })).toBeVisible();
@@ -409,7 +423,10 @@ test('마스터본이 없어져도 독립 저장한 공고 이력서는 계속 �
 test('자기소개서와 포트폴리오도 공고별로 편집·저장하며 서류 이동에서 공고 ID를 유지한다', async ({
   page,
 }) => {
-  await mockMember(page, true);
+  await mockMember(page, true, [serverPosting, otherPosting], {
+    'posting-1': { status: 'FINAL', items: [{ question: '공고 A 지원동기', answer: 'A의 답변' }] },
+    'posting-2': { status: 'FINAL', items: [{ question: '공고 B 지원동기', answer: 'B의 답변' }] },
+  });
   await seedIndependentDocuments(page);
   await page.goto('/preparation/posting-1/cover-letter');
   await expect(page.getByRole('heading', { name: '공고 A 지원동기', exact: true })).toBeVisible();
@@ -417,7 +434,8 @@ test('자기소개서와 포트폴리오도 공고별로 편집·저장하며 �
   await page
     .getByRole('textbox', { name: '자기소개서 본문 내용 *', exact: true })
     .fill('A의 수정 답변');
-  await page.getByRole('button', { name: '임시 저장', exact: true }).click();
+  await page.getByRole('button', { name: '저장', exact: true }).click();
+  await expect(page.getByText('저장했어요.')).toBeVisible();
   await page
     .getByRole('navigation', { name: '작성 필요 서류' })
     .getByRole('button', { name: /포트폴리오/ })
@@ -462,10 +480,55 @@ test('자기소개서와 포트폴리오도 공고별로 편집·저장하며 �
   await expect(page.getByText('A의 수정 답변', { exact: true })).toBeVisible();
 });
 
+test('서류 탭을 바꾸면 읽은 공고를 재사용하고 벗어나거나 새로고침하면 다시 조회한다', async ({
+  page,
+}) => {
+  await mockMember(page, true);
+  let reads = 0;
+  await page.route('**/api/job-postings/posting-1', (route) => {
+    reads++;
+    return route.fallback();
+  });
+  await page.goto('/preparation/posting-1/cover-letter');
+  const tabs = page.getByRole('navigation', { name: '작성 필요 서류' });
+  const heading = (name: string) => page.getByRole('heading', { name, exact: true });
+  await expect(heading('자기소개서')).toBeVisible();
+  await tabs.getByRole('button', { name: /포트폴리오/ }).click();
+  await expect(heading('포트폴리오')).toBeVisible();
+
+  // 저장 실패 문구는 다른 서류 탭에 남지 않는다.
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new Error('quota');
+    };
+  });
+  await page.getByRole('button', { name: '임시 저장', exact: true }).click();
+  const saveError = page.getByText('임시 저장하지 못했어요. 다시 시도해주세요.');
+  await expect(saveError).toBeVisible();
+
+  await tabs.getByRole('button', { name: /이력서/ }).click();
+  await expect(saveError).toHaveCount(0);
+  await expect(page).toHaveURL('/preparation/posting-1/resume');
+  await expect(page.getByRole('button', { name: '마스터본 불러오기', exact: true })).toBeVisible();
+  await tabs.getByRole('button', { name: /자기소개서/ }).click();
+  await expect(heading('자기소개서')).toBeVisible();
+  await expect(saveError).toHaveCount(0);
+  expect(reads).toBe(1);
+
+  await page.reload();
+  await expect(heading('자기소개서')).toBeVisible();
+  expect(reads).toBe(2);
+  await page.getByRole('button', { name: /공고 상세/ }).click();
+  await page.getByRole('button', { name: '자기소개서 작성하기' }).click();
+  await expect(heading('자기소개서')).toBeVisible();
+  // 상세 화면과 다시 연 서류 화면이 각각 새로 조회한다.
+  expect(reads).toBe(4);
+});
+
 test('홈 → 지원 준비 → 공고 등록 → 마스터본 선행 작성 분기와 복귀 경로를 유지한다', async ({
   page,
 }) => {
-  await mockMember(page, false, false);
+  await mockMember(page, false, []);
   await page.goto('/home');
   const navigation = page.getByRole('navigation', { name: '주 메뉴' });
   await navigation.getByRole('link', { name: '지원준비' }).click();
@@ -594,25 +657,6 @@ test('없는 공고는 편집기나 마스터본으로 진입하지 않는다', 
   }
 });
 
-test('공고 수정·삭제 후 뒤로가기로 삭제한 공고 이력서를 열 수 없다', async ({ page }) => {
-  await mockMember(page, true);
-  await page.goto('/preparation/posting-1/edit');
-  await page.getByLabel('회사명 *', { exact: true }).fill('수정한 위버');
-  await page.getByRole('button', { name: '변경사항 저장' }).click();
-  await expect(page).toHaveURL('/preparation/posting-1');
-  await expect(page.getByText('수정한 위버', { exact: true }).last()).toBeVisible();
-  await page.getByRole('button', { name: '삭제', exact: true }).click();
-  await page
-    .getByRole('alertdialog')
-    .getByRole('button', { name: '공고 삭제', exact: true })
-    .click();
-  await expect(page).toHaveURL('/preparation');
-  await page.goBack();
-  await expect(page.getByRole('heading', { name: '공고를 찾을 수 없어요.' })).toBeVisible();
-  await page.goto('/preparation/posting-1/resume');
-  await expect(page.getByRole('heading', { name: '공고를 찾을 수 없어요.' })).toBeVisible();
-});
-
 test('비로그인 사용자는 지원 준비 및 마스터본 직접 접근 시 로그인으로 이동한다', async ({
   page,
 }) => {
@@ -674,4 +718,387 @@ test('지원준비에서 리포트를 열 때 서버 세션이 만료되면 로�
 
   await expect(page).toHaveURL('/login');
   await expect(page.getByRole('heading', { name: '역량 리포트' })).toHaveCount(0);
+});
+
+test('AC1 목록은 로딩 후 서버 순서로 보이고 새로고침해도 유지한다', async ({ page }) => {
+  await mockMember(page, false, [otherPosting, serverPosting]);
+  const response = Promise.withResolvers<void>();
+  await page.route('**/api/job-postings', async (route) => {
+    await response.promise;
+    await route.fallback();
+  });
+  await page.goto('/preparation');
+  await expect(page.getByRole('status', { name: '공고 목록 불러오는 중' })).toBeVisible();
+  response.resolve();
+  const cards = page.getByRole('list', { name: '등록한 공고' }).getByRole('listitem');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toContainText('다른 기업');
+  await expect(cards.last()).toContainText('위버');
+  await page.reload();
+  await expect(cards).toHaveCount(2);
+});
+
+test('AC1 등록한 공고가 없으면 빈 안내를 보인다', async ({ page }) => {
+  await mockMember(page, false, []);
+  await page.goto('/preparation');
+  await expect(page.getByText('아직 등록된 채용 공고가 없어요.')).toBeVisible();
+});
+
+for (const { name, path, api } of [
+  { name: '목록', path: '/preparation', api: '**/api/job-postings' },
+  { name: '상세', path: '/preparation/posting-1', api: '**/api/job-postings/posting-1' },
+  { name: '상세의 사이드바 목록', path: '/preparation/posting-1', api: '**/api/job-postings' },
+]) {
+  test(`AC2 ${name} 조회 실패 후 다시 시도하면 화면을 표시한다`, async ({ page }) => {
+    await mockMember(page);
+    await page.route(api, (route) => route.fulfill({ status: 500 }), { times: 1 });
+    await page.goto(path);
+    await page.getByRole('button', { name: '다시 시도' }).click();
+    await expect(page.getByRole('main').getByText('프론트엔드 개발자').first()).toBeVisible();
+    await expect(page.getByRole('button', { name: '다시 시도' })).toHaveCount(0);
+  });
+}
+
+test('AC3 필수값을 등록하면 한 번 전송하고 새 상세로 이동한다', async ({ page }) => {
+  const api = await mockMember(page, false, []);
+  await page.goto('/preparation/new');
+  await page.getByLabel('회사명 *', { exact: true }).fill('가'.repeat(256));
+  await page.getByLabel('포지션명 *', { exact: true }).fill('가'.repeat(256));
+  await page.getByRole('textbox', { name: '채용 공고 내용 *', exact: true }).fill('내용');
+  await page.getByRole('button', { name: '공고 등록하기' }).click();
+  await expect(page.getByText('회사명은 255자 이하로 입력해주세요.')).toBeVisible();
+  await expect(page.getByText('포지션명은 255자 이하로 입력해주세요.')).toBeVisible();
+  expect(api.created).toEqual([]);
+  expect(await registerPosting(page)).toBe('/preparation/created-1');
+  await expect(page.getByRole('heading', { level: 1, name: '프론트엔드 개발자' })).toBeVisible();
+  expect(api.created).toEqual([
+    {
+      companyName: '새 공고',
+      positionName: '프론트엔드 개발자',
+      description: 'React 서비스 개발',
+    },
+  ]);
+});
+
+test('AC4 등록에 실패하면 입력값을 유지하고 실패 문구를 보인다', async ({ page }) => {
+  await mockMember(page, false, []);
+  await page.route('**/api/job-postings', (route) => route.fulfill({ status: 500 }));
+  await page.goto('/preparation/new');
+  await page.getByLabel('회사명 *', { exact: true }).fill('위버');
+  await page.getByLabel('포지션명 *', { exact: true }).fill('개발자');
+  await page.getByRole('textbox', { name: '채용 공고 내용 *', exact: true }).fill('내용');
+  await page.getByRole('button', { name: '공고 등록하기' }).click();
+  await expect(page.getByRole('alert')).toContainText('공고를 등록하지 못했어요.');
+  await expect(page.getByLabel('회사명 *', { exact: true })).toHaveValue('위버');
+  await expect(page).toHaveURL('/preparation/new');
+});
+
+test('AC5·AC8 상세는 새로고침해도 보이고 URL 없는 원문 링크와 수정·삭제를 막는다', async ({
+  page,
+}) => {
+  await mockMember(page);
+  await page.goto('/preparation/posting-1');
+  for (let visit = 0; visit < 2; visit++) {
+    await expect(page.getByRole('heading', { level: 1, name: '프론트엔드 개발자' })).toBeVisible();
+    await expect(
+      page.getByRole('navigation', { name: '지원 공고 빠르게 보기' }).getByRole('button'),
+    ).toHaveCount(1);
+    await expect(page.getByRole('link', { name: '원본 채용공고 새 창 열기' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '수정', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: '삭제', exact: true })).toBeDisabled();
+    await expect(page.getByText('수정·삭제는 준비 중이에요.')).toBeVisible();
+    await page.reload();
+  }
+});
+
+test('AC6 없는 공고는 로딩 뒤 상세·서류·마스터본·면접 준비에서 안내한다', async ({ page }) => {
+  await mockMember(page, true);
+  for (const path of [
+    '/preparation/missing',
+    '/preparation/missing/resume',
+    '/preparation/missing/cover-letter',
+    '/preparation/missing/portfolio',
+    '/preparation/missing/interview/prepare',
+    '/resume/master?postingId=missing',
+  ]) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { name: '공고를 찾을 수 없어요.' })).toBeVisible();
+  }
+});
+
+for (const path of [
+  '/preparation/posting-1/resume',
+  '/preparation/posting-1/cover-letter',
+  '/preparation/posting-1/portfolio',
+  '/preparation/posting-1/interview/prepare',
+  '/resume/master?postingId=posting-1',
+]) {
+  test(`AC7 ${path}의 공고 조회 실패는 오류와 다시 시도를 보인다`, async ({ page }) => {
+    await mockMember(page, true);
+    await page.route('**/api/job-postings/posting-1', (route) => route.fulfill({ status: 500 }), {
+      times: 1,
+    });
+    await page.goto(path);
+    await expect(page.getByRole('alert')).toContainText('공고를 불러오지 못했어요.');
+    await page.getByRole('button', { name: '다시 시도' }).click();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: '공고를 찾을 수 없어요.' })).toHaveCount(0);
+    await expect(page).toHaveURL(path);
+  });
+}
+
+test('AC9 수정 주소를 직접 열면 상세로 이동한다', async ({ page }) => {
+  await mockMember(page);
+  await page.goto('/preparation/posting-1/edit');
+  await expect(page).toHaveURL('/preparation/posting-1');
+  await expect(page.getByRole('heading', { level: 1, name: '프론트엔드 개발자' })).toBeVisible();
+});
+
+for (const status of [401, 403]) {
+  test(`AC10 재발급이 ${status}로 실패하면 지원 준비에서 로그인으로 이동한다`, async ({ page }) => {
+    await mockMember(page);
+    await page.route('**/api/auth/reissue', (route) => route.fulfill({ status }));
+    await page.goto('/preparation');
+    await expect(page).toHaveURL('/login');
+  });
+}
+
+test.describe('#250 공고별 자기소개서', () => {
+  const coverLetterPath = '/preparation/posting-1/cover-letter';
+  const savedEssay: MockEssay = {
+    status: 'FINAL',
+    items: [
+      { question: '첫 번째 문항', answer: '첫 번째 답변' },
+      { question: '두 번째 문항', answer: '두 번째 답변' },
+    ],
+  };
+  const questionHeadings = (page: Page) =>
+    page.getByRole('main').getByRole('heading', { level: 2, name: /번째 문항|새 문항/ });
+  const validationMessage = '문항과 답변을 모두 작성해주세요. 답변은 1,500자까지예요.';
+
+  async function addQuestion(page: Page, question: string, answer: string) {
+    await page.getByRole('button', { name: '문항 추가' }).click();
+    await page.getByRole('textbox', { name: '문항 내용 *', exact: true }).fill(question);
+    await page.getByRole('textbox', { name: '자기소개서 본문 내용 *', exact: true }).fill(answer);
+  }
+
+  test('AC1 저장한 문항을 로딩 후 순서대로 보이고 새로고침해도 유지한다', async ({ page }) => {
+    await mockMember(page, true, [serverPosting], { 'posting-1': savedEssay });
+    const response = Promise.withResolvers<void>();
+    await page.route('**/api/job-postings/posting-1/essay', async (route) => {
+      await response.promise;
+      await route.fallback();
+    });
+    await page.goto(coverLetterPath);
+    await expect(page.getByRole('status', { name: '자기소개서 불러오는 중' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '자기소개서', exact: true })).toHaveCount(0);
+    response.resolve();
+    await expect(questionHeadings(page)).toHaveText(['첫 번째 문항', '두 번째 문항']);
+    await page.reload();
+    await expect(questionHeadings(page)).toHaveText(['첫 번째 문항', '두 번째 문항']);
+  });
+
+  test('AC1 EMPTY면 등록된 문항이 없다고 보인다', async ({ page }) => {
+    await mockMember(page, true);
+    await page.goto(coverLetterPath);
+    await expect(page.getByText('등록된 문항이 없습니다.')).toBeVisible();
+  });
+
+  test('AC2 조회 실패 시 편집기를 숨기고 다시 시도하면 다시 조회한다', async ({ page }) => {
+    const api = await mockMember(page, true, [serverPosting], { 'posting-1': savedEssay });
+    let reads = 0;
+    await page.route('**/api/job-postings/posting-1/essay', (route) =>
+      ++reads === 1 ? route.fulfill({ status: 500 }) : route.fallback(),
+    );
+    await page.goto(coverLetterPath);
+    await expect(page.getByRole('alert')).toContainText('자기소개서를 불러오지 못했어요.');
+    await expect(page.getByRole('heading', { name: '자기소개서', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '저장', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: '다시 시도' }).click();
+    await expect(questionHeadings(page)).toHaveText(['첫 번째 문항', '두 번째 문항']);
+    expect(reads).toBe(2);
+    expect(api.essay.puts).toEqual([]);
+  });
+
+  test('AC2 조회가 404면 공고를 찾을 수 없다고 보인다', async ({ page }) => {
+    await mockMember(page, true);
+    await page.route('**/api/job-postings/posting-1/essay', (route) =>
+      route.fulfill({ status: 404, json: { errorCode: 'JOB_POSTING_NOT_FOUND' } }),
+    );
+    await page.goto(coverLetterPath);
+    await expect(page.getByRole('heading', { name: '공고를 찾을 수 없어요.' })).toBeVisible();
+  });
+
+  test('AC3·AC8 전체 문항을 한 번 PUT 하고 요청 중에는 조작과 서류 이동을 막는다', async ({
+    page,
+  }) => {
+    const api = await mockMember(page, true, [serverPosting], { 'posting-1': savedEssay });
+    const response = Promise.withResolvers<void>();
+    await page.route('**/api/job-postings/posting-1/essay', async (route) => {
+      if (route.request().method() === 'PUT') await response.promise;
+      await route.fallback();
+    });
+    await page.goto(coverLetterPath);
+    await expect(questionHeadings(page)).toHaveCount(2);
+    await addQuestion(page, '새 문항', '새 답변');
+    await page
+      .getByRole('form', { name: '문항 정보 입력' })
+      .getByRole('button', { name: '문항 저장', exact: true })
+      .click();
+    await page.getByRole('button', { name: '저장', exact: true }).click();
+
+    const tabs = page.getByRole('navigation', { name: '작성 필요 서류' });
+    await expect(page.getByRole('button', { name: '저장', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: '문항 추가' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: '첫 번째 문항 수정' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: '첫 번째 문항 삭제' })).toBeDisabled();
+    await expect(tabs.getByRole('button', { name: /이력서/ })).toBeDisabled();
+    await expect(tabs.getByRole('button', { name: /포트폴리오/ })).toBeDisabled();
+    response.resolve();
+
+    await expect(page.getByText('저장했어요.')).toBeVisible();
+    await expect(page.getByRole('button', { name: '저장', exact: true })).toBeEnabled();
+    expect(api.essay.puts).toEqual([
+      {
+        postingId: 'posting-1',
+        body: { items: [...savedEssay.items, { question: '새 문항', answer: '새 답변' }] },
+      },
+    ]);
+  });
+
+  test('AC4 문항이 없거나 빈 칸·1,500자 초과가 있으면 요청하지 않고 입력을 유지한다', async ({
+    page,
+  }) => {
+    const api = await mockMember(page, true, [serverPosting], {
+      'posting-1': { status: 'DRAFT', items: [{ question: '긴 문항', answer: '가'.repeat(1501) }] },
+    });
+    await page.goto(coverLetterPath);
+    await page.getByRole('button', { name: '저장', exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveText(validationMessage);
+
+    await page.getByRole('button', { name: '긴 문항 삭제' }).click();
+    await page.getByRole('button', { name: '저장', exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveText('문항을 1개 이상 추가해주세요.');
+
+    await addQuestion(page, '빈 답변 문항', '');
+    await page.getByRole('button', { name: '저장', exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveText(validationMessage);
+    await expect(page.getByRole('textbox', { name: '문항 내용 *', exact: true })).toHaveValue(
+      '빈 답변 문항',
+    );
+    expect(api.essay.puts).toEqual([]);
+  });
+
+  test('AC5 열린 편집 폼의 최신 값까지 저장하고 성공하면 폼을 닫는다', async ({ page }) => {
+    const api = await mockMember(page, true, [serverPosting], { 'posting-1': savedEssay });
+    await page.goto(coverLetterPath);
+    await page.getByRole('button', { name: '두 번째 문항 수정' }).click();
+    await page
+      .getByRole('textbox', { name: '자기소개서 본문 내용 *', exact: true })
+      .fill('폼에서 고친 답변');
+    await page.getByRole('button', { name: '저장', exact: true }).click();
+    await expect(page.getByText('저장했어요.')).toBeVisible();
+    await expect(page.getByRole('form', { name: '문항 정보 입력' })).toHaveCount(0);
+    await expect(page.getByText('폼에서 고친 답변', { exact: true })).toBeVisible();
+    expect(api.essay.puts.at(-1)?.body.items[1]).toEqual({
+      question: '두 번째 문항',
+      answer: '폼에서 고친 답변',
+    });
+  });
+
+  test('AC6 저장에 실패하면 입력과 폼을 유지하고 다시 누르면 재시도한다', async ({ page }) => {
+    const api = await mockMember(page, true, [serverPosting], { 'posting-1': savedEssay });
+    let attempts = 0;
+    await page.route('**/api/job-postings/posting-1/essay', (route) =>
+      route.request().method() === 'PUT' && ++attempts === 1
+        ? route.fulfill({ status: 500 })
+        : route.fallback(),
+    );
+    await page.goto(coverLetterPath);
+    await page.getByRole('button', { name: '첫 번째 문항 수정' }).click();
+    const answer = page.getByRole('textbox', { name: '자기소개서 본문 내용 *', exact: true });
+    await answer.fill('실패해도 남는 답변');
+    await page.getByRole('button', { name: '저장', exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveText('저장하지 못했어요. 다시 시도해주세요.');
+    await expect(answer).toHaveValue('실패해도 남는 답변');
+    await page.getByRole('button', { name: '저장', exact: true }).click();
+    await expect(page.getByText('저장했어요.')).toBeVisible();
+    await expect(page.getByRole('form', { name: '문항 정보 입력' })).toHaveCount(0);
+    expect(attempts).toBe(2);
+    expect(api.essay.puts).toHaveLength(1);
+  });
+
+  test('AC6 저장 중 화면을 벗어난 뒤 실패하면 실패 토스트를 보인다', async ({ page }) => {
+    await mockMember(page, true, [serverPosting], { 'posting-1': savedEssay });
+    const response = Promise.withResolvers<void>();
+    await page.route('**/api/job-postings/posting-1/essay', async (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback();
+      await response.promise;
+      await route.fulfill({ status: 500 });
+    });
+    await page.goto(coverLetterPath);
+    await expect(questionHeadings(page)).toHaveCount(2);
+    await page.getByRole('button', { name: '저장', exact: true }).click();
+    await page.getByRole('button', { name: /공고 상세/ }).click();
+    await expect(page).toHaveURL('/preparation/posting-1');
+    response.resolve();
+    await expect(page.getByText('저장하지 못했어요. 다시 시도해주세요.')).toBeVisible();
+  });
+
+  for (const [status, label] of [
+    ['EMPTY', '미작성'],
+    ['DRAFT', '작성 중'],
+    ['FINAL', '작성 완료'],
+  ] as const) {
+    test(`AC7 공고 상세는 ${status} 상태를 ${label}로 보인다`, async ({ page }) => {
+      await mockMember(page, true, [serverPosting], {
+        'posting-1': { status, items: status === 'EMPTY' ? [] : savedEssay.items },
+      });
+      await page.goto('/preparation/posting-1');
+      const row = page
+        .getByRole('region', { name: '지원서류 준비 현황' })
+        .getByRole('listitem')
+        .filter({ hasText: '자기소개서' });
+      await expect(row).toContainText(label);
+    });
+  }
+
+  test('AC7 조회 중·실패에도 공고 상세를 보이고 자기소개서 상태 배지만 숨긴다', async ({
+    page,
+  }) => {
+    await mockMember(page, true, [serverPosting], { 'posting-1': savedEssay });
+    const response = Promise.withResolvers<void>();
+    await page.route('**/api/job-postings/posting-1/essay', async (route) => {
+      await response.promise;
+      await route.fulfill({ status: 500 });
+    });
+    await page.goto('/preparation/posting-1');
+    await expect(page.getByRole('heading', { level: 1, name: '프론트엔드 개발자' })).toBeVisible();
+    const row = page
+      .getByRole('region', { name: '지원서류 준비 현황' })
+      .getByRole('listitem')
+      .filter({ hasText: '자기소개서' });
+    const badges = /미작성|작성 중|작성 완료/;
+    await expect(row).not.toContainText(badges);
+    response.resolve();
+    await expect(page.getByRole('button', { name: '자기소개서 작성하기' })).toBeVisible();
+    await expect(row).not.toContainText(badges);
+    await expect(page.getByRole('button', { name: '다시 시도' })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'AI 모의면접' })).toBeVisible();
+  });
+
+  test('AC8 저장 후 다른 서류 탭에 갔다가 돌아오면 저장한 문항이 보인다', async ({ page }) => {
+    await mockMember(page, true);
+    await page.goto(coverLetterPath);
+    await addQuestion(page, '새 문항', '새 답변');
+    await page.getByRole('button', { name: '저장', exact: true }).click();
+    await expect(page.getByText('저장했어요.')).toBeVisible();
+    const tabs = page.getByRole('navigation', { name: '작성 필요 서류' });
+    await expect(tabs.getByRole('button', { name: /포트폴리오/ })).toBeEnabled();
+    await tabs.getByRole('button', { name: /포트폴리오/ }).click();
+    await expect(page.getByRole('heading', { name: '포트폴리오', exact: true })).toBeVisible();
+    await expect(tabs.getByRole('button', { name: /자기소개서/ })).toContainText('작성 완료');
+    await tabs.getByRole('button', { name: /자기소개서/ }).click();
+    await expect(questionHeadings(page)).toHaveText(['새 문항']);
+  });
 });

@@ -23,3 +23,19 @@ export const MixedStates: Story = {
 };
 export const Unconnected: Story = { args: { onOpenDocument: undefined } };
 export const Empty: Story = { args: { documents: [] } };
+export const UnknownCoverLetterStatus: Story = {
+  args: {
+    documents: [
+      { kind: 'resume', status: 'complete', required: true },
+      { kind: 'coverLetter', required: true },
+      { kind: 'portfolio', status: 'notStarted', required: false },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const row = canvas.getByRole('button', { name: '자기소개서 작성하기' }).closest('li')!;
+    for (const label of ['미작성', '작성 중', '작성 완료'])
+      await expect(within(row).queryByText(label)).toBeNull();
+    await expect(canvas.getByText('작성 완료')).toBeVisible();
+  },
+};
