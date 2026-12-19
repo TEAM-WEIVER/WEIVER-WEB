@@ -1,6 +1,7 @@
 import { delay, http, HttpResponse } from 'msw';
 
 import { toCoverLetterDocumentStatus, type CoverLetterStatus } from '@/lib/cover-letter-api';
+import { toPortfolioDocumentStatus, type SavedPortfolio } from '@/lib/portfolio-api';
 import { getPostingDocuments } from '@/lib/preparation-documents';
 import { ANSWER_MAX_LENGTH } from '@/pages/preparation/cover-letter/_model/cover-letter';
 import { hasMasterResume } from '@/pages/preparation/resume/_model/master-resume';
@@ -66,6 +67,65 @@ function isEssayItems(value: unknown): value is MockEssay['items'] {
   );
 }
 
+type MockPortfolio = Omit<SavedPortfolio, 'downloadUrl'>;
+const PORTFOLIO_STORAGE_KEY = 'weiver.mock.portfolios';
+const MOCK_PORTFOLIO_MAX_SIZE = 10 * 1024 * 1024;
+/** 파일 내용은 보관하지 않으므로 다운로드 주소는 더미다. */
+const MOCK_DOWNLOAD_URL = 'https://example.com/mock-portfolio.pdf';
+
+/** 개발 mock의 공고별 포트폴리오 메타데이터. 공고 목록처럼 탭에서만 유지한다. */
+function savedPortfolios(): Record<string, MockPortfolio> {
+  return JSON.parse(sessionStorage.getItem(PORTFOLIO_STORAGE_KEY) ?? '{}');
+}
+
+function storePortfolio(postingId: string, portfolio: MockPortfolio | null) {
+  const { [postingId]: _previous, ...rest } = savedPortfolios();
+  sessionStorage.setItem(
+    PORTFOLIO_STORAGE_KEY,
+    JSON.stringify(portfolio ? { ...rest, [postingId]: portfolio } : rest),
+  );
+}
+
+function portfolioOf(postingId: string): SavedPortfolio | null {
+  const portfolio = savedPortfolios()[postingId];
+  return portfolio ? { ...portfolio, downloadUrl: MOCK_DOWNLOAD_URL } : null;
+}
+
+const apiError = (status: number, errorCode: string, message: string) =>
+  HttpResponse.json({ errorCode, message }, { status });
+
+/** 서버처럼 multipart의 `requestDTO`(JSON)·`portfolio`(파일)를 읽고 검증한다. */
+async function readPortfolioForm(request: Request) {
+  const form = await request.formData();
+  const dto = form.get('requestDTO');
+  const title =
+    dto instanceof Blob ? (JSON.parse(await dto.text()) as { title?: unknown }).title : undefined;
+  const file = form.get('portfolio');
+  if (dto !== null && (typeof title !== 'string' || !title.trim() || title.length > 255))
+    return { error: apiError(400, 'VALIDATION_FAILED', '입력값을 확인해주세요.') };
+  if (file !== null && !(file instanceof File))
+    return { error: apiError(400, 'VALIDATION_FAILED', '입력값을 확인해주세요.') };
+  if (file && !/\.pdf$/i.test(file.name))
+    return { error: apiError(400, 'PORTFOLIO_INVALID_FILE_TYPE', 'PDF 파일만 올릴 수 있어요.') };
+  if (file && file.size > MOCK_PORTFOLIO_MAX_SIZE)
+    return { error: apiError(413, 'PORTFOLIO_FILE_TOO_LARGE', '파일이 너무 커요.') };
+  return { title: typeof title === 'string' ? title.trim() : undefined, file };
+}
+
+function toMockPortfolio(
+  title: string,
+  file: File,
+  portfolioPublicId: string = crypto.randomUUID(),
+) {
+  return {
+    portfolioPublicId,
+    title,
+    fileName: file.name,
+    fileType: 'application/pdf',
+    fileSize: file.size,
+  } satisfies MockPortfolio;
+}
+
 const postingNotFound = () =>
   HttpResponse.json(
     { errorCode: 'JOB_POSTING_NOT_FOUND', message: '공고를 찾을 수 없어요.' },
@@ -123,6 +183,7 @@ export const homeHandlers = [
           state,
           postingPublicId,
           toCoverLetterDocumentStatus(essayOf(postingPublicId).status),
+          toPortfolioDocumentStatus(portfolioOf(postingPublicId)),
         ),
         interviewCount: 0,
       })),
@@ -175,6 +236,58 @@ export const homeHandlers = [
       JSON.stringify({ ...savedEssays(), [String(params.postingPublicId)]: essay }),
     );
     return ok({ ...essay, hasFinal: true });
+  }),
+  http.get('*/api/job-postings/:postingPublicId/portfolio', async ({ params }) => {
+    if (!isMember()) return unauthorized();
+    if (!isPosting(params.postingPublicId)) return postingNotFound();
+    await delay(150);
+    const portfolio = portfolioOf(String(params.postingPublicId));
+    return portfolio
+      ? ok(portfolio)
+      : apiError(404, 'PORTFOLIO_NOT_FOUND', '등록된 포트폴리오가 없어요.');
+  }),
+  http.post('*/api/job-postings/:postingPublicId/portfolio', async ({ params, request }) => {
+    if (!isMember()) return unauthorized();
+    const postingId = String(params.postingPublicId);
+    if (!isPosting(postingId)) return postingNotFound();
+    const body = await readPortfolioForm(request);
+    if (body.error) return body.error;
+    if (!body.title || !body.file)
+      return apiError(400, 'VALIDATION_FAILED', '입력값을 확인해주세요.');
+    if (portfolioOf(postingId))
+      return apiError(409, 'PORTFOLIO_ALREADY_EXISTS', '이미 등록된 포트폴리오가 있어요.');
+    await delay(400);
+    storePortfolio(postingId, toMockPortfolio(body.title, body.file));
+    return HttpResponse.json({ status: 'CREATED', code: 201, message: 'OK' }, { status: 201 });
+  }),
+  http.patch('*/api/job-postings/:postingPublicId/portfolio', async ({ params, request }) => {
+    if (!isMember()) return unauthorized();
+    const postingId = String(params.postingPublicId);
+    if (!isPosting(postingId)) return postingNotFound();
+    const current = savedPortfolios()[postingId];
+    if (!current) return apiError(404, 'PORTFOLIO_NOT_FOUND', '등록된 포트폴리오가 없어요.');
+    const body = await readPortfolioForm(request);
+    if (body.error) return body.error;
+    if (!body.title && !body.file)
+      return apiError(400, 'VALIDATION_FAILED', '입력값을 확인해주세요.');
+    await delay(400);
+    storePortfolio(postingId, {
+      ...(body.file
+        ? toMockPortfolio(current.title, body.file, current.portfolioPublicId)
+        : current),
+      ...(body.title ? { title: body.title } : {}),
+    });
+    return ok(null);
+  }),
+  http.delete('*/api/job-postings/:postingPublicId/portfolio', async ({ params }) => {
+    if (!isMember()) return unauthorized();
+    const postingId = String(params.postingPublicId);
+    if (!isPosting(postingId)) return postingNotFound();
+    if (!portfolioOf(postingId))
+      return apiError(404, 'PORTFOLIO_NOT_FOUND', '등록된 포트폴리오가 없어요.');
+    await delay(150);
+    storePortfolio(postingId, null);
+    return ok(null);
   }),
   http.post('*/api/inquiries', async ({ request }) => {
     if (!isMember()) return unauthorized();
