@@ -12,7 +12,7 @@ async function mockKakaoFlow(page: Page, baseURL: string, existing = false) {
   await page.route('https://api.weiverai.com/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (path.startsWith('/api/home/') || path === '/api/resumes/master') return route.fallback();
+    if (path === '/api/job-postings' || path === '/api/resumes/master') return route.fallback();
     if (request.method() === 'OPTIONS') {
       await route.fulfill({ status: 204 });
       return;

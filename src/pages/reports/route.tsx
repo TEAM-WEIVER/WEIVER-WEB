@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
 import { useApiResource } from '@/hooks/use-api-resource';
-import { loadHomePoints } from '@/lib/home-api';
 import { loadPostingReports } from '@/lib/reports-api';
 import { HeaderPoints } from '@/pages/home/_components/points-summary';
 import { useNavigate } from 'react-router';
@@ -9,11 +8,6 @@ import { reportDetailPath } from '@/lib/report-paths';
 
 import { useReportNavigation } from './report-navigation';
 import ReportsPage from './page';
-
-function ConnectedHeaderPoints() {
-  const { state } = useApiResource(loadHomePoints);
-  return <HeaderPoints state={state} />;
-}
 
 const pointsViewport = () => window.matchMedia('(min-width: 40rem)');
 
@@ -25,7 +19,8 @@ function subscribeToPointsViewport(onChange: () => void) {
 
 export function ReportHeaderPoints() {
   const visible = useSyncExternalStore(subscribeToPointsViewport, () => pointsViewport().matches);
-  return visible ? <ConnectedHeaderPoints /> : null;
+  // 서버에 포인트 API가 없어 조회하지 않고 준비 중으로 보인다.
+  return visible ? <HeaderPoints state={{ status: 'unavailable' }} /> : null;
 }
 
 export default function ReportsRoute() {

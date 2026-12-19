@@ -88,7 +88,7 @@ export async function mockReportSessions(page: Page, signedIn = true) {
   const responses = new Map<string, unknown>([
     ['/api/auth/csrf', { csrfToken: 'mock-csrf' }],
     ['/api/auth/reissue', { accessToken: 'mock-token' }],
-    ['/api/home/points', { balance: 300 }],
+    ['/api/resumes/master', { draft: null }],
     [
       '/api/applicants',
       {

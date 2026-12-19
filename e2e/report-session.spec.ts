@@ -245,3 +245,29 @@ test('잘못된 형식의 세션 주소는 조회 없이 미존재 안내와 목
   expect(paths.some((path) => path.startsWith('/api/interviews/'))).toBe(false);
   expect(paths.some((path) => path.startsWith('/api/job-postings'))).toBe(false);
 });
+
+test('홈·리포트 목록·상세는 서버에 없는 홈 API를 부르지 않고 실패 응답도 없다', async ({
+  page,
+}) => {
+  const paths = await mockReportSessions(page);
+  const failures: string[] = [];
+  page.on('response', (response) => {
+    const { pathname } = new URL(response.url());
+    if (pathname.startsWith('/api/') && response.status() >= 400)
+      failures.push(`${response.request().method()} ${pathname} ${response.status()}`);
+  });
+
+  await page.goto('/home');
+  await expect(page.getByRole('list', { name: '준비 중인 공고 목록' })).toBeVisible();
+  await expect(page.getByRole('banner').getByLabel('포인트 준비 중')).toBeVisible();
+  await page.goto('/reports');
+  await expect(page.getByRole('list', { name: '공고별 역량 리포트' })).toBeVisible();
+  await expect(page.getByRole('banner').getByLabel('포인트 준비 중')).toBeVisible();
+  await page.goto(latestUrl);
+  await expect(page.getByRole('tabpanel')).toContainText(latestReason);
+  await expect(page.getByRole('banner').getByLabel('포인트 준비 중')).toBeVisible();
+
+  expect(paths).toContain('/api/job-postings');
+  expect(paths.filter((path) => path.startsWith('/api/home/'))).toEqual([]);
+  expect(failures).toEqual([]);
+});

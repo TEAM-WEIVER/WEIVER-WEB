@@ -18,7 +18,7 @@ const meta = {
     (Story) => (
       <MemoryRouter initialEntries={[REPORTS_PATH]}>
         <MemberLayoutView
-          headerPoints={<HeaderPoints state={{ status: 'ready', data: { balance: 300 } }} />}
+          headerPoints={<HeaderPoints state={{ status: 'unavailable' }} />}
           profile={<HeaderProfileMenu fullName="김민수" />}
         >
           <Story />

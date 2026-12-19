@@ -1,13 +1,15 @@
 import { apiRequest } from './api-client';
+import { loadJobPostings } from './job-posting-api';
 import { getResumeProgress } from '@/pages/preparation/resume/_model/master-resume';
 import type { ResumeDraft } from '@/pages/preparation/resume/_model/resume-sections';
-import type { HomePoints, HomePostings, ResumeSummary } from '@/pages/home/_types/home';
+import type { HomePostings, ResumeSummary } from '@/pages/home/_types/home';
+import type { JobPostingSummary } from '@/pages/preparation/_types/job-posting-detail';
 
 /** #202 화면 연동 계약. 백엔드 확정 DTO는 이 어댑터에서 변환한다. */
 type Response<Data> = { data: Data };
 export const MASTER_RESUME_API_PATH = '/api/resumes/master';
-export const HOME_POINTS_API_PATH = '/api/home/points';
-export const HOME_POSTINGS_API_PATH = '/api/home/postings';
+/** 홈에 미리 보여줄 공고 수. 나머지는 `전체 보기`에서 확인한다. */
+export const HOME_POSTING_LIMIT = 3;
 
 export async function loadMasterResume(signal?: AbortSignal) {
   const response = await apiRequest<Response<{ draft: ResumeDraft | null }>>(
@@ -46,15 +48,16 @@ export async function saveMasterResume(
   return response.data.draft;
 }
 
-export async function loadHomePoints(signal?: AbortSignal): Promise<HomePoints> {
-  const response = await apiRequest<Response<{ balance: number; interviewCost?: number }>>(
-    HOME_POINTS_API_PATH,
-    { signal },
-  );
-  return { balance: response.data.balance, interviewCost: response.data.interviewCost };
+/** 서버 순서(최근 등록순)를 유지하며 앞의 공고만 홈에 보인다. 전체 수는 목록 길이다. */
+export function toHomePostings(postings: readonly JobPostingSummary[]): HomePostings {
+  return {
+    total: postings.length,
+    postings: postings
+      .slice(0, HOME_POSTING_LIMIT)
+      .map(({ id, companyName, positionName }) => ({ id, companyName, positionName })),
+  };
 }
 
-export async function loadHomePostings(signal?: AbortSignal): Promise<HomePostings> {
-  const response = await apiRequest<Response<HomePostings>>(HOME_POSTINGS_API_PATH, { signal });
-  return { total: response.data.total, postings: response.data.postings };
+export async function loadHomePostings(signal?: AbortSignal) {
+  return toHomePostings(await loadJobPostings(signal));
 }
