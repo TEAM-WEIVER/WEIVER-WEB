@@ -97,6 +97,18 @@ export const Unconnected: Story = {
     onDelete: undefined,
   },
 };
+export const DeletePending: Story = {
+  args: { onDelete: undefined },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const edit = canvas.getByRole('button', { name: '수정' });
+    await expect(edit).toBeEnabled();
+    await expect(canvas.getByRole('button', { name: '삭제' })).toBeDisabled();
+    await expect(canvas.getByText('삭제는 준비 중이에요.')).toBeVisible();
+    await userEvent.click(edit);
+    await expect(args.onEdit).toHaveBeenCalledWith('kakao');
+  },
+};
 export const Loading: Story = { args: { detail: { status: 'loading' } } };
 export const Failed: Story = {
   args: { detail: { status: 'error' } },

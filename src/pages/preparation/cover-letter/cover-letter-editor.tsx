@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 
 import {
@@ -13,25 +13,39 @@ import { QuestionCard } from './_components/question-card';
 import { QuestionForm } from './_components/question-form';
 import {
   isQuestionComplete,
+  validateCoverLetter,
   type CoverLetterDraft,
   type CoverLetterQuestion,
 } from './_model/cover-letter';
 
+const SAVE_FAILED_MESSAGE = '저장하지 못했어요. 다시 시도해주세요.';
+
 type CoverLetterEditorProps = Pick<DocumentEditorLayoutProps, 'onDocumentChange' | 'statuses'> & {
   initialQuestions?: CoverLetterQuestion[];
   progressSections?: readonly DocumentProgressSection<CoverLetterDraft>[];
-  onSaveDraft: (draft: CoverLetterDraft) => void;
+  /** 실패하면 reject한다. 에디터가 입력과 편집 폼을 유지하고 실패 문구를 보인다. */
+  onSave: (draft: CoverLetterDraft) => Promise<void>;
 };
 
 export function CoverLetterEditor({
   initialQuestions = [],
   progressSections,
-  onSaveDraft,
+  onSave,
   onDocumentChange,
   statuses,
 }: CoverLetterEditorProps) {
   const [questions, setQuestions] = useState(initialQuestions);
   const [editing, setEditing] = useState<CoverLetterQuestion | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState('');
+  const saving = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const newQuestion = editing && !questions.some(({ id }) => id === editing.id) ? editing : null;
   const totalQuestions = questions.length + (newQuestion ? 1 : 0);
@@ -53,21 +67,38 @@ export function CoverLetterEditor({
     setEditing(null);
   }
 
-  function handleSaveDraft() {
+  async function handleSave() {
+    if (saving.current) return;
+    // 열린 편집 폼의 최신 값까지 포함한다. 모두 빈 새 폼도 검증 대상이다.
     const currentQuestions = questions.map((entry) => ({
       ...(editing?.id === entry.id ? editing : entry),
     }));
+    if (newQuestion) currentQuestions.push({ ...newQuestion });
+    const draft = { questions: currentQuestions };
 
-    if (newQuestion && (newQuestion.question || newQuestion.answer)) {
-      currentQuestions.push({ ...newQuestion });
+    const invalid = validateCoverLetter(draft);
+    setError(invalid);
+    if (invalid) return;
+
+    saving.current = true;
+    setIsSaving(true);
+    try {
+      await onSave(draft);
+      if (!mounted.current) return;
+      setQuestions(currentQuestions);
+      setEditing(null);
+    } catch {
+      if (mounted.current) setError(SAVE_FAILED_MESSAGE);
+    } finally {
+      saving.current = false;
+      if (mounted.current) setIsSaving(false);
     }
-
-    onSaveDraft({ questions: currentQuestions });
   }
 
   const form = editing ? (
     <QuestionForm
       entry={editing}
+      disabled={isSaving}
       onChange={setEditing}
       onCancel={() => setEditing(null)}
       onSave={handleSaveQuestion}
@@ -80,7 +111,9 @@ export function CoverLetterEditor({
       progress={progress.percentage}
       statuses={{ ...statuses, 'cover-letter': progress.status }}
       onDocumentChange={onDocumentChange}
-      onSaveDraft={handleSaveDraft}
+      isSaving={isSaving}
+      saveLabel="저장"
+      onSaveDraft={() => void handleSave()}
     >
       <div className="border-border-light flex flex-wrap items-start justify-between gap-4 border-b pb-4">
         <SectionHeading
@@ -92,13 +125,18 @@ export function CoverLetterEditor({
           type="button"
           variant="outline"
           className="h-10"
-          disabled={editing !== null}
+          disabled={editing !== null || isSaving}
           onClick={() => setEditing({ id: crypto.randomUUID(), question: '', answer: '' })}
         >
           <Plus aria-hidden="true" />
           문항 추가
         </Button>
       </div>
+      {error ? (
+        <p role="alert" className="text-body2 text-error mt-4">
+          {error}
+        </p>
+      ) : null}
       <div className="mt-6 space-y-6">
         {questions.map((entry) => (
           <div key={entry.id}>
@@ -107,7 +145,8 @@ export function CoverLetterEditor({
             ) : (
               <QuestionCard
                 entry={entry}
-                editDisabled={editing !== null}
+                editDisabled={editing !== null || isSaving}
+                deleteDisabled={isSaving}
                 onEdit={() => setEditing(entry)}
                 onDelete={() =>
                   setQuestions((current) => current.filter((item) => item.id !== entry.id))

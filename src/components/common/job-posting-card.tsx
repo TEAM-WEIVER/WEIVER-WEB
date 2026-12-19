@@ -6,7 +6,8 @@ type JobPostingCardProps = {
   companyName: string;
   positionName: string;
   headingAs: 'h2' | 'h3';
-  interviewCount: number;
+  /** 없으면 `AI 모의면접` 행을 생략한다. */
+  interviewCount?: number;
   additionalRows?: { label: string; value: string }[];
   actionLabel: string;
   onAction?: () => void;
@@ -21,10 +22,13 @@ export function JobPostingCard({
   actionLabel,
   onAction,
 }: JobPostingCardProps) {
-  const rows = [
-    ...additionalRows,
-    { label: 'AI 모의면접', value: `${interviewCount.toLocaleString('ko-KR')}회 진행` },
-  ];
+  const rows =
+    interviewCount === undefined
+      ? additionalRows
+      : [
+          ...additionalRows,
+          { label: 'AI 모의면접', value: `${interviewCount.toLocaleString('ko-KR')}회 진행` },
+        ];
 
   return (
     <article
@@ -35,17 +39,19 @@ export function JobPostingCard({
         <p className="text-body3 text-text-secondary">{companyName}</p>
         <Heading className="text-h4 text-text-primary">{positionName}</Heading>
       </div>
-      <dl className="bg-bg-tertiary text-body2 text-text-secondary space-y-2 rounded-lg p-4">
-        {rows.map(({ label, value }) => (
-          <div
-            key={label}
-            className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"
-          >
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
+      {rows.length > 0 && (
+        <dl className="bg-bg-tertiary text-body2 text-text-secondary space-y-2 rounded-lg p-4">
+          {rows.map(({ label, value }) => (
+            <div
+              key={label}
+              className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"
+            >
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
       <Button
         type="button"
         className="h-9 w-full gap-1 text-[13px] leading-4"

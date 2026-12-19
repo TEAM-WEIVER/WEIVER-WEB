@@ -7,6 +7,10 @@ export function postingPath(postingId: string) {
   return `${PREPARATION_PATH}/${encodeURIComponent(postingId)}`;
 }
 
+export function postingEditPath(postingId: string) {
+  return `${postingPath(postingId)}/edit`;
+}
+
 export function interviewPreparationPath(postingId: string) {
   return `${postingPath(postingId)}/interview/prepare`;
 }

@@ -3,6 +3,7 @@ import { Tabs } from 'radix-ui';
 
 import { getReportStatusMessage } from '@/lib/report-analysis';
 import type { ReportSessionDetail } from '@/lib/report-detail-api';
+import type { ReportTranscript, ReportView } from '@/lib/report-view-api';
 
 import { ReportAnalysisBody } from './analysis-body';
 import { ReportScorePanel, ReportSummary } from './summary';
@@ -12,13 +13,24 @@ export type ReportTab = keyof typeof tabs;
 
 interface SessionViewProps {
   detail: ReportSessionDetail;
+  /** `/report` 가공 응답. 리포트가 아직 없으면 null */
+  view: ReportView | null;
+  loadTranscript: (signal?: AbortSignal) => Promise<ReportTranscript>;
   tab: ReportTab;
   onTabChange: (tab: ReportTab) => void;
   header: ReactNode;
   careers?: ReactNode;
 }
 
-export function ReportSessionView({ detail, tab, onTabChange, header, careers }: SessionViewProps) {
+export function ReportSessionView({
+  detail,
+  view,
+  loadTranscript,
+  tab,
+  onTabChange,
+  header,
+  careers,
+}: SessionViewProps) {
   return (
     <>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">{header}</div>
@@ -36,7 +48,7 @@ export function ReportSessionView({ detail, tab, onTabChange, header, careers }:
         </Tabs.List>
         <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           <Tabs.Content key={tab} value={tab} className="min-w-0 space-y-8">
-            {detail.report === null ? (
+            {view === null ? (
               <p
                 role="status"
                 className="bg-bg-tertiary text-body2 text-text-secondary rounded-xl p-6"
@@ -49,12 +61,14 @@ export function ReportSessionView({ detail, tab, onTabChange, header, careers }:
               <ReportAnalysisBody
                 tab={tab}
                 interviewSessionId={detail.interviewSessionId}
+                view={view}
                 report={detail.report}
+                loadTranscript={loadTranscript}
               />
             )}
             {tab === 'summary' && careers}
           </Tabs.Content>
-          <ReportScorePanel report={detail.report} />
+          <ReportScorePanel view={view} />
         </div>
       </Tabs.Root>
     </>

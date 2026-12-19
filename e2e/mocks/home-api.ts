@@ -7,10 +7,8 @@ export async function mockHomeApis(page: Page, initialDraft: ResumeDraft | null 
     if (route.request().method() === 'PUT') draft = route.request().postDataJSON().draft;
     return route.fulfill({ json: { data: { draft } } });
   });
-  await page.route('**/api/home/points', (route) =>
-    route.fulfill({ json: { data: { balance: 300, interviewCost: 100 } } }),
-  );
-  await page.route('**/api/home/postings', (route) =>
-    route.fulfill({ json: { data: { total: 0, postings: [] } } }),
+  // 홈만 여는 spec의 기본 공고 목록. 공고 mock(`mockJobPostingApis`)을 나중에 등록하면 그쪽이 우선한다.
+  await page.route('**/api/job-postings', (route) =>
+    route.request().method() === 'GET' ? route.fulfill({ json: { data: [] } }) : route.fallback(),
   );
 }

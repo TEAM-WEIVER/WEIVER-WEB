@@ -7,7 +7,7 @@ import ReportsPage from './page';
 
 afterEach(cleanup);
 
-it('표시 이름이 같은 공고도 키보드로 선택하면 해당 공개 ID와 모든 회차를 한 번 전달한다', async () => {
+it('표시 이름이 같은 공고도 키보드로 선택하면 해당 카드를 한 번 전달하고 리포트 세션 수를 보인다', async () => {
   const user = userEvent.setup();
   const [selected, other] = sampleReports;
   const reports = [

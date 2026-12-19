@@ -16,7 +16,11 @@ test('개발 MSW HTTP mock을 통해 로그인·이력서 임시 저장·새로�
   await page.getByLabel('비밀번호', { exact: true }).fill('MockPassword1!');
   await page.getByRole('button', { name: '로그인', exact: true }).click();
   await expect(page).toHaveURL('/home');
-  await expect(page.getByRole('region', { name: '내 포인트' }).getByText('300P')).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: '내 포인트' }).getByText('포인트 기능을 준비 중이에요.'),
+  ).toBeVisible();
+  // 개발 mock 공고 목록은 실서버처럼 하나이므로 리포트 예시 공고 4개가 함께 보인다.
+  await expect(page.getByRole('button', { name: '전체 보기 (4)' })).toBeVisible();
   await expect(page.getByRole('button', { name: '로그아웃' })).toHaveCount(0);
   await page.getByRole('button', { name: '이력서 작성하기' }).click();
   await page.getByRole('textbox', { name: '학교명', exact: true }).fill('mock에 저장한 학교');
@@ -33,6 +37,7 @@ test('개발 MSW HTTP mock을 통해 로그인·이력서 임시 저장·새로�
   await expect(
     page.getByRole('region', { name: '공통 이력서' }).getByText('작성 중'),
   ).toBeVisible();
+  await page.getByRole('button', { name: '전체 보기 (4)' }).click();
   await page.getByRole('button', { name: '공고 등록', exact: true }).click();
   await page.getByLabel('회사명 *', { exact: true }).fill('mock 공고 회사');
   await page.getByLabel('포지션명 *', { exact: true }).fill('개발자');
@@ -43,8 +48,12 @@ test('개발 MSW HTTP mock을 통해 로그인·이력서 임시 저장·새로�
     .getByRole('navigation', { name: '주 메뉴' })
     .getByRole('link', { name: '홈', exact: true })
     .click();
-  await expect(page.getByRole('article', { name: 'mock 공고 회사 개발자' })).toBeVisible();
-  expect(requests).toContain('GET /api/home/postings 200');
-  expect(requests).toContain('GET /api/home/points 200');
+  await expect(
+    page.getByRole('list', { name: '준비 중인 공고 목록' }).getByRole('article').first(),
+  ).toHaveAccessibleName('mock 공고 회사 개발자');
+  await expect(page.getByRole('button', { name: '전체 보기 (5)' })).toBeVisible();
+  expect(requests).toContain('GET /api/job-postings 200');
+  expect(requests.filter((request) => request.includes('/api/home/'))).toEqual([]);
+  expect(requests.filter((request) => !/ 2\d\d$/.test(request))).toEqual([]);
   expect(requests).toContain('PUT /api/resumes/master 200');
 });

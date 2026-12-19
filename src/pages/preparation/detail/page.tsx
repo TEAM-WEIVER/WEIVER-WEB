@@ -29,7 +29,8 @@ export type PostingDetailState =
     };
 
 type PreparationDetailPageProps = {
-  postings: JobPostingSummary[];
+  /** 목록을 아직 받지 못했으면 생략한다. */
+  postings?: JobPostingSummary[];
   selectedId: string;
   detail: PostingDetailState;
   onBack: () => void;
@@ -59,7 +60,13 @@ export default function PreparationDetailPage({
   return (
     <div className="mx-auto grid w-full max-w-[1440px] gap-6 px-4 py-10 sm:px-6 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-12 lg:px-15">
       <aside className="min-w-0">
-        <JobPostingSidebar postings={postings} selectedId={selectedId} onSelect={onSelectPosting} />
+        {postings ? (
+          <JobPostingSidebar
+            postings={postings}
+            selectedId={selectedId}
+            onSelect={onSelectPosting}
+          />
+        ) : null}
       </aside>
       <main className="min-w-0">
         <BackButton onClick={onBack} className="-mt-2 mb-4">
@@ -118,6 +125,11 @@ export default function PreparationDetailPage({
                 />
               </div>
             </div>
+            {!onDelete ? (
+              <p className="text-body3 text-text-tertiary -mt-3 mb-4 text-right">
+                {onEdit ? '삭제는 준비 중이에요.' : '수정·삭제는 준비 중이에요.'}
+              </p>
+            ) : null}
             <div className="space-y-6">
               <JobPostingContent
                 content={detail.posting.content}

@@ -4,7 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError, apiRequest } from '@/lib/api-client';
-import { loadPostingInterviews, loadPostingReports } from '@/lib/reports-api';
+import { loadPostingInterviews, loadReportSummaries } from '@/lib/reports-api';
+import { loadReportTranscript, loadReportView } from '@/lib/report-view-api';
 import ReportsRoute from '../route';
 import { ReportNavigationLayout } from '../report-navigation';
 
@@ -16,6 +17,7 @@ import {
   loadReportProfile,
 } from '@/lib/report-detail-api';
 import ReportDetailRoute from './route';
+import { transcriptA, viewA, viewB } from '../_storybook/report-views';
 
 vi.mock('@/lib/api-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api-client')>()),
@@ -23,6 +25,7 @@ vi.mock('@/lib/api-client', async (importOriginal) => ({
 }));
 vi.mock('@/lib/reports-api', { spy: true });
 vi.mock('@/lib/report-detail-api', { spy: true });
+vi.mock('@/lib/report-view-api', { spy: true });
 vi.mock('./analysis-body', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./analysis-body')>();
   return { ReportAnalysisBody: vi.fn(actual.ReportAnalysisBody) };
@@ -93,12 +96,15 @@ beforeEach(() => {
   vi.mocked(loadReportDetail).mockImplementation(async (id) =>
     id === latestId ? latestDetail : olderDetail,
   );
-  vi.mocked(loadPostingReports).mockResolvedValue([
+  vi.mocked(loadReportView).mockImplementation(async (id) => (id === latestId ? viewA : viewB));
+  vi.mocked(loadReportTranscript).mockResolvedValue(transcriptA);
+  vi.mocked(loadReportSummaries).mockResolvedValue([
     {
       postingPublicId: postingId,
       companyName: '솔빛연구소',
       positionName: '프론트엔드 개발자',
-      sessions,
+      interviewCount: 2,
+      latestSessionId: latestId,
     },
   ]);
   vi.mocked(loadPostingInterviews).mockResolvedValue(sessions);
@@ -121,9 +127,8 @@ afterEach(() => {
 });
 
 describe('상세 라우트와 회차 선택', () => {
-  it('목록에서 확인한 공고의 회차를 왕복할 때 공고·회차를 다시 조회하지 않고 프로필·지원서를 재사용한다', async () => {
+  it('목록 카드로 최신 세션을 열면 회차를 한 번 조회하고, 왕복할 때 공고·회차·프로필·지원서를 재사용한다', async () => {
     const user = userEvent.setup();
-    vi.mocked(loadPostingInterviews).mockRejectedValue(new ApiError('회차 목록 조회 실패', 503));
     vi.mocked(loadReportPosting).mockRejectedValue(new ApiError('공고명 조회 실패', 503));
     const router = openReport(null);
     await user.click(await screen.findByRole('button', { name: /솔빛연구소.*리포트 확인하기/ }));
@@ -137,9 +142,14 @@ describe('상세 라우트와 회차 선택', () => {
     expect(screen.getByRole('combobox', { name: '면접 회차' })).toHaveTextContent('2회차');
     expect(screen.getByText('member@example.test')).toBeVisible();
     expect(await screen.findByText(/등록된 경력이 없어요/)).toBeVisible();
-    expect(loadPostingReports).toHaveBeenCalledTimes(1);
-    expect(loadPostingInterviews).not.toHaveBeenCalled();
+    expect(loadReportSummaries).toHaveBeenCalledTimes(1);
+    expect(loadPostingInterviews).toHaveBeenCalledTimes(1);
     expect(loadReportPosting).not.toHaveBeenCalled();
+    expect(vi.mocked(loadReportView).mock.calls.map(([id]) => id)).toEqual([
+      latestId,
+      olderId,
+      latestId,
+    ]);
     expect(loadReportProfile).toHaveBeenCalledTimes(1);
     expect(loadReportCareers).toHaveBeenCalledTimes(1);
   });
@@ -187,7 +197,10 @@ describe('상세 라우트와 회차 선택', () => {
     expect(screen.queryByText('솔빛연구소')).not.toBeInTheDocument();
     expect(screen.queryByText('첫 공고 경력')).not.toBeInTheDocument();
     expect(loadReportProfile).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(loadPostingInterviews).mock.calls.map(([id]) => id)).toEqual([otherPosting]);
+    expect(vi.mocked(loadPostingInterviews).mock.calls.map(([id]) => id)).toEqual([
+      postingId,
+      otherPosting,
+    ]);
     expect(vi.mocked(loadReportPosting).mock.calls.map(([id]) => id)).toEqual([otherPosting]);
     expect(vi.mocked(loadReportCareers).mock.calls.map(([id]) => id)).toEqual([
       postingId,
@@ -211,6 +224,7 @@ describe('상세 라우트와 회차 선택', () => {
       expect.objectContaining({
         tab: 'skill',
         interviewSessionId: latestId,
+        view: viewA,
         report: latestDetail.report,
       }),
     );
@@ -220,6 +234,7 @@ describe('상세 라우트와 회차 선택', () => {
       expect.objectContaining({
         tab: 'culture',
         interviewSessionId: latestId,
+        view: viewA,
         report: latestDetail.report,
       }),
     );
@@ -229,6 +244,7 @@ describe('상세 라우트와 회차 선택', () => {
         expect.objectContaining({
           tab: 'culture',
           interviewSessionId: olderId,
+          view: viewB,
           report: olderDetail.report,
         }),
       ),
@@ -239,7 +255,57 @@ describe('상세 라우트와 회차 선택', () => {
     await user.keyboard('{Home}');
     expect(await screen.findByText(olderReason)).toBeVisible();
     expect(loadReportDetail).toHaveBeenCalledTimes(2);
+    expect(loadReportView).toHaveBeenCalledTimes(2);
     expect(router.state.location.pathname).toBe(`/reports/${olderId}`);
+  });
+
+  it('스킬핏 탭에서 스크립트를 한 번만 읽고 탭을 왕복해도 다시 요청하지 않는다', async () => {
+    const user = userEvent.setup();
+    openReport();
+    await screen.findByText(latestReason);
+    expect(loadReportTranscript).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('tab', { name: /스킬핏/ }));
+    await user.click(
+      await screen.findByRole('button', { name: '성장가능성 AI 스크립트 확인하기' }),
+    );
+    expect(await screen.findByText('실험 결과를 어떻게 반영했나요?')).toBeVisible();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('tab', { name: /컬처핏/ }));
+    await user.click(screen.getByRole('tab', { name: /스킬핏/ }));
+    await user.click(
+      await screen.findByRole('button', { name: '성장가능성 AI 스크립트 확인하기' }),
+    );
+    expect(await screen.findByText('실험 결과를 어떻게 반영했나요?')).toBeVisible();
+    expect(vi.mocked(loadReportTranscript).mock.calls.map(([id]) => id)).toEqual([latestId]);
+  });
+
+  it('스크립트 401은 로그인으로 이동한다', async () => {
+    const user = userEvent.setup();
+    vi.mocked(loadReportTranscript).mockRejectedValue(new ApiError('로그인이 필요합니다', 401));
+    openReport();
+    await screen.findByText(latestReason);
+    await user.click(screen.getByRole('tab', { name: /스킬핏/ }));
+    expect(await screen.findByRole('heading', { name: '로그인 화면' })).toBeVisible();
+  });
+
+  it('스크립트 실패는 근거 대화상자 안에서만 다시 시도하고 점수는 유지한다', async () => {
+    const user = userEvent.setup();
+    vi.mocked(loadReportTranscript).mockRejectedValueOnce(new ApiError('스크립트 오류', 503));
+    openReport();
+    await screen.findByText(latestReason);
+    await user.click(screen.getByRole('tab', { name: /스킬핏/ }));
+    await user.click(
+      await screen.findByRole('button', { name: '성장가능성 AI 스크립트 확인하기' }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('근거를 불러오지 못했어요.');
+    expect(screen.getByRole('article', { name: '성장가능성', hidden: true })).toHaveTextContent(
+      '4/5점',
+    );
+    await user.click(within(dialog).getByRole('button', { name: '다시 시도' }));
+    expect(await within(dialog).findByText('실험 결과를 어떻게 반영했나요?')).toBeVisible();
+    expect(loadReportTranscript).toHaveBeenCalledTimes(2);
+    expect(loadReportDetail).toHaveBeenCalledTimes(1);
   });
 
   it('이전 URL의 응답이 뒤늦게 도착해도 현재 세션의 본문과 보조 조회에 반영하지 않는다', async () => {
@@ -338,11 +404,24 @@ describe('분석 행이 없는 세션', () => {
     ['FUTURE_STATUS', '이 회차의 결과가 제공되지 않았어요.'],
   ])('%s 상태에서 해당 안내와 회차 선택을 제공한다', async (status, message) => {
     vi.mocked(loadReportDetail).mockResolvedValue({ ...latestDetail, status, report: null });
+    vi.mocked(loadReportView).mockResolvedValue(null);
     openReport();
     expect(await screen.findByText(message)).toBeVisible();
     expect(await screen.findByRole('combobox', { name: '면접 회차' })).toBeEnabled();
     const panel = screen.getByRole('complementary', { name: '선택 회차 평가 정보' });
     expect(within(panel).getAllByText('미제공').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('원본 report가 있어도 /report가 아직 없으면 상태 문구를 보이고 스크립트를 읽지 않는다', async () => {
+    const user = userEvent.setup();
+    vi.mocked(loadReportDetail).mockResolvedValue({ ...latestDetail, status: 'REPORT_REQUESTED' });
+    vi.mocked(loadReportView).mockResolvedValue(null);
+    openReport();
+    expect(await screen.findByText('이 회차의 리포트를 준비하고 있어요.')).toBeVisible();
+    expect(screen.queryByText(latestReason)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /스킬핏/ }));
+    expect(screen.getByText('이 회차의 리포트를 준비하고 있어요.')).toBeVisible();
+    expect(loadReportTranscript).not.toHaveBeenCalled();
   });
 });
 
@@ -350,7 +429,10 @@ describe('오류 복구와 접근 제어', () => {
   it('형식 오류는 상세나 보조 자료를 요청하지 않는다', async () => {
     const adapter =
       await vi.importActual<typeof import('@/lib/report-detail-api')>('@/lib/report-detail-api');
+    const viewAdapter =
+      await vi.importActual<typeof import('@/lib/report-view-api')>('@/lib/report-view-api');
     vi.mocked(loadReportDetail).mockImplementation(adapter.loadReportDetail);
+    vi.mocked(loadReportView).mockImplementation(viewAdapter.loadReportView);
     openReport('bad-id');
     expect(await screen.findByRole('alert')).toHaveTextContent('리포트를 찾을 수 없어요');
     expect(apiRequest).not.toHaveBeenCalled();
@@ -370,6 +452,35 @@ describe('오류 복구와 접근 제어', () => {
       expectNoPostingLookups();
     },
   );
+
+  it.each([
+    [403, /권한/],
+    [404, /리포트를 찾을 수 없어요/],
+  ] as const)('/report %i도 원본 상세와 같은 안내를 보인다', async (status, message) => {
+    vi.mocked(loadReportView).mockRejectedValue(new ApiError('가공 리포트 오류', status));
+    openReport();
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(screen.queryByText(latestReason)).not.toBeInTheDocument();
+    expectNoPostingLookups();
+  });
+
+  it('/report 401에서 로그인으로 이동한다', async () => {
+    vi.mocked(loadReportView).mockRejectedValue(new ApiError('로그인이 필요합니다', 401));
+    openReport();
+    expect(await screen.findByRole('heading', { name: '로그인 화면' })).toBeVisible();
+    expectNoPostingLookups();
+  });
+
+  it('/report 서버 오류의 재시도는 원본과 /report를 모두 다시 요청한다', async () => {
+    const user = userEvent.setup();
+    vi.mocked(loadReportView).mockRejectedValueOnce(new ApiError('서버 오류', 503));
+    openReport();
+    expect(await screen.findByRole('alert')).toHaveTextContent('리포트를 불러오지 못했어요.');
+    await user.click(screen.getByRole('button', { name: /다시 시도/ }));
+    expect(await screen.findByText(latestReason)).toBeVisible();
+    expect(loadReportDetail).toHaveBeenCalledTimes(2);
+    expect(loadReportView).toHaveBeenCalledTimes(2);
+  });
 
   it('상세 401에서 로그인으로 이동하고 보강을 요청하지 않는다', async () => {
     vi.mocked(loadReportDetail).mockRejectedValue(new ApiError('로그인이 필요합니다', 401));
@@ -400,6 +511,7 @@ describe('오류 복구와 접근 제어', () => {
     expect(loadReportDetail).toHaveBeenCalledTimes(1);
     expect(loadReportCareers).toHaveBeenCalledTimes(2);
     expect(loadPostingInterviews).toHaveBeenCalledTimes(1);
+    expect(loadReportView).toHaveBeenCalledTimes(1);
     expect(loadReportProfile).toHaveBeenCalledTimes(1);
   });
 

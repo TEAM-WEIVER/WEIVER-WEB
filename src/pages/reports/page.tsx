@@ -7,11 +7,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { ApiResourceState } from '@/hooks/use-api-resource';
-import type { PostingReport } from '@/lib/reports-api';
+import type { ReportSummary } from '@/lib/reports-api';
 
 type ReportsPageProps = {
-  state: ApiResourceState<PostingReport[]>;
-  onOpenReport: (report: PostingReport) => void;
+  state: ApiResourceState<ReportSummary[]>;
+  onOpenReport: (report: ReportSummary) => void;
   onRetry: () => void;
 };
 
@@ -88,7 +88,7 @@ export default function ReportsPage({ state, onOpenReport, onRetry }: ReportsPag
                     companyName={report.companyName}
                     positionName={report.positionName}
                     headingAs="h2"
-                    interviewCount={report.sessions.length}
+                    interviewCount={report.interviewCount}
                     actionLabel="리포트 확인하기"
                     onAction={() => onOpenReport(report)}
                   />

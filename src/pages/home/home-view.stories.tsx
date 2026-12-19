@@ -14,7 +14,7 @@ const meta = {
     docs: {
       description: {
         component:
-          '회원 홈 UI. 예시 데이터와 동작은 Storybook에만 있으며 실제 공고·이력서·포인트 API 및 신규 경로는 미연결 상태입니다.',
+          '회원 홈 UI. 예시 데이터와 동작은 Storybook에만 있습니다. 실제 화면은 공고를 `GET /api/job-postings`, 이력서를 `GET /api/resumes/master`로 조회하고, 포인트는 서버 API가 없어 `unavailable`로 고정합니다.',
       },
     },
   },
@@ -69,17 +69,14 @@ export const Default: Story = {
     const list = within(canvas.getByRole('list', { name: '준비 중인 공고 목록' }));
     await expect(list.getAllByRole('article')).toHaveLength(3);
     const first = within(list.getByRole('article', { name: '카카오페이 AI 서비스 기획' }));
-    await expect(first.getByText('2/3 준비 완료')).toBeVisible();
     await expect(first.getByRole('heading', { level: 3, name: 'AI 서비스 기획' })).toBeVisible();
+    await expect(list.queryByText(/지원서류|AI 모의면접/)).not.toBeInTheDocument();
     await userEvent.click(
       first.getByRole('button', { name: '카카오페이 AI 서비스 기획 이어서 준비하기' }),
     );
     await expect(args.onContinuePosting).toHaveBeenCalledTimes(1);
     await expect(args.onContinuePosting).toHaveBeenCalledWith('kakaopay');
-    const second = within(list.getByRole('article', { name: '크래프톤 사업 PM' }));
-    await expect(second.getByText('1/1 준비 완료')).toBeVisible();
-    await expect(second.getByText('0회 진행')).toBeVisible();
-    await expect(list.getByText('등록된 서류 없음')).toBeVisible();
+    await expect(list.getByRole('article', { name: '크래프톤 사업 PM' })).toBeVisible();
     await expect(canvas.getByRole('contentinfo')).toBeVisible();
   },
 };
@@ -194,6 +191,17 @@ export const Unavailable: Story = {
   },
 };
 
+export const PointsNotConnected: Story = {
+  args: { points: { status: 'unavailable' }, onRetryPoints: undefined },
+  play: async ({ canvas }) => {
+    await expect(within(canvas.getByRole('banner')).getByLabelText('포인트 준비 중')).toBeVisible();
+    const points = within(canvas.getByRole('region', { name: '내 포인트' }));
+    await expect(points.getByText('포인트 기능을 준비 중이에요.')).toBeVisible();
+    await expect(points.queryByRole('button', { name: /다시 불러오기/ })).not.toBeInTheDocument();
+    await expect(canvas.getByRole('list', { name: '준비 중인 공고 목록' })).toBeVisible();
+  },
+};
+
 export const DisconnectedActions: Story = {
   args: {
     onEditResume: undefined,
@@ -228,7 +236,6 @@ export const LongContent: Story = {
             ...exampleHome.postings.data.postings[0],
             companyName: '사용자 경험을 연구하고 새로운 서비스를 만드는 아주 긴 회사 이름',
             positionName: '글로벌 AI 플랫폼 전략 및 신규 서비스 프로덕트 매니저',
-            interviewCount: 1234,
           },
         ],
       },
