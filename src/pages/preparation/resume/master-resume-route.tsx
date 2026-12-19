@@ -4,11 +4,13 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { useApiResource } from '@/hooks/use-api-resource';
+import { useJobPosting } from '@/hooks/use-job-posting';
 import { loadMasterResume, saveMasterResume } from '@/lib/home-api';
 import { postingDocumentPath } from '@/lib/preparation-paths';
 import { usePreparationStore } from '@/store/preparation-store';
 import { toast } from '@/store/toast-store';
 
+import { PostingLoadState } from '../_components/posting-load-state';
 import { hasMasterResume } from './_model/master-resume';
 import type { ResumeDraft } from './_model/resume-sections';
 import ResumeEditor from './page';
@@ -17,7 +19,7 @@ export function MasterResumeRoute() {
   const [params] = useSearchParams();
   const postingId = params.get('postingId');
   const navigate = useNavigate();
-  const posting = usePreparationStore((state) => state.postings.find(({ id }) => id === postingId));
+  const { state: posting, retry: retryPosting } = useJobPosting(postingId);
   const resource = useApiResource(loadMasterResume);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -52,7 +54,9 @@ export function MasterResumeRoute() {
     }
   }
 
-  if (postingId && !posting)
+  if (postingId && (posting.status === 'loading' || posting.status === 'error'))
+    return <PostingLoadState status={posting.status} onRetry={retryPosting} />;
+  if (postingId && posting.status === 'notFound')
     return (
       <main className="mx-auto max-w-[1440px] space-y-4 px-6 py-10">
         <h1 className="text-h2">공고를 찾을 수 없어요.</h1>

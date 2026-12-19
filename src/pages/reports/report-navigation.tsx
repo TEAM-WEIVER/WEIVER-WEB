@@ -5,16 +5,16 @@ import { HeaderProfileMenu } from '@/components/common/header-profile-menu';
 import { MemberLayoutView } from '@/components/common/member-layout';
 import { useApiResource } from '@/hooks/use-api-resource';
 import { loadReportProfile, type ReportProfile } from '@/lib/report-detail-api';
-import type { PostingReport } from '@/lib/reports-api';
+import type { ReportSummary } from '@/lib/reports-api';
 
 type ReportNavigation = {
-  selectedReport: PostingReport | null;
-  selectReport: (report: PostingReport) => void;
+  selectedReport: ReportSummary | null;
+  selectReport: (report: ReportSummary) => void;
   profile: ReturnType<typeof useApiResource<ReportProfile | null>>;
 };
 
 export function ReportNavigationLayout({ headerPoints }: { headerPoints?: ReactNode }) {
-  const [selectedReport, selectReport] = useState<PostingReport | null>(null);
+  const [selectedReport, selectReport] = useState<ReportSummary | null>(null);
   const profile = useApiResource(loadReportProfile);
   const { state, retry } = profile;
   return (

@@ -1,33 +1,23 @@
 import { Rocket } from 'lucide-react';
 
-import { isRecord } from '@/lib/is-record';
-import { getCultureFitStyle } from '@/lib/report-culture-style';
+import type { ReportCultureFit } from '@/lib/report-view-api';
 
-import type { ReportAnalysisPanelProps } from './analysis-body';
 import { EvidenceDialog, ScoreBar } from './analysis-shared';
 
-const cultureAxes = [
-  { key: 'openness_to_change', name: '자율·혁신', traits: ['자기방향', '자극', '쾌락'] },
-  { key: 'self_enhancement', name: '성과·영향', traits: ['성취', '권력'] },
-  { key: 'conservation', name: '안정·질서', traits: ['안전', '순응', '전통'] },
-  { key: 'self_transcendence', name: '관계·공동체', traits: ['호의', '보편주의'] },
-];
-
-function readRatio(source: unknown, key: string) {
-  const score = isRecord(source) ? source[key] : null;
-  return typeof score === 'number' && score >= 0 && score <= 1 ? score : null;
-}
+export type CultureFitPanelProps = { interviewSessionId: string; cultureFit: ReportCultureFit };
 
 function formatPercent(value: number | null) {
-  return value === null ? '미제공' : Math.round(value * 100) + '%';
+  return value === null ? '미제공' : value + '%';
 }
 
-export function CultureFitPanel({ interviewSessionId, report }: ReportAnalysisPanelProps) {
-  const analysis = report.culture_analysis;
+export function CultureFitPanel({ interviewSessionId, cultureFit }: CultureFitPanelProps) {
+  const { style, topAxes, axes } = cultureFit;
   if (
-    !isRecord(analysis) ||
-    ![analysis.culture_axis, analysis.culture_axis_scores, analysis.extracted_culturefit].some(
-      (part) => isRecord(part) && Object.keys(part).length > 0,
+    style === null &&
+    topAxes.length === 0 &&
+    axes.every(
+      ({ percentage, traits }) =>
+        percentage === null && traits.every((trait) => trait.percentage === null),
     )
   ) {
     return (
@@ -39,16 +29,6 @@ export function CultureFitPanel({ interviewSessionId, report }: ReportAnalysisPa
       </p>
     );
   }
-
-  const style = getCultureFitStyle(analysis);
-  const axes = cultureAxes.map((axis) => ({
-    ...axis,
-    score: readRatio(analysis.culture_axis_scores, axis.key),
-  }));
-  const topAxes = axes
-    .filter((axis): axis is typeof axis & { score: number } => axis.score !== null)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 2);
 
   return (
     <section key={interviewSessionId} className="text-text-primary min-w-0 space-y-6">
@@ -67,7 +47,7 @@ export function CultureFitPanel({ interviewSessionId, report }: ReportAnalysisPa
               >
                 {topAxes.map((axis) => (
                   <li key={axis.key}>
-                    {axis.name} {formatPercent(axis.score)}
+                    {axis.name} {formatPercent(axis.percentage)}
                   </li>
                 ))}
               </ul>
@@ -94,19 +74,17 @@ export function CultureFitPanel({ interviewSessionId, report }: ReportAnalysisPa
           >
             <div className="flex items-baseline justify-between gap-2">
               <h3 className="text-body1 text-text-secondary font-semibold">{axis.name}</h3>
-              <strong className="text-h3 tabular-nums">{formatPercent(axis.score)}</strong>
+              <strong className="text-h3 tabular-nums">{formatPercent(axis.percentage)}</strong>
             </div>
-            <ScoreBar value={axis.score} max={1} color="bg-primary-700" />
+            <ScoreBar value={axis.percentage} max={100} color="bg-primary-700" />
             <dl className="flex flex-wrap gap-2">
               {axis.traits.map((trait) => (
                 <div
-                  key={trait}
+                  key={trait.name}
                   className="border-border-light bg-bg-secondary min-w-16 rounded-md border px-3 py-2"
                 >
-                  <dt className="text-caption text-text-tertiary">{trait}</dt>
-                  <dd className="text-body2 tabular-nums">
-                    {formatPercent(readRatio(analysis.extracted_culturefit, trait))}
-                  </dd>
+                  <dt className="text-caption text-text-tertiary">{trait.name}</dt>
+                  <dd className="text-body2 tabular-nums">{formatPercent(trait.percentage)}</dd>
                 </div>
               ))}
             </dl>

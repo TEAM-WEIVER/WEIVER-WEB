@@ -24,12 +24,19 @@ export type DocumentEditorLayoutProps = {
   /** 생략하면 기존 공고별 서류 3종을 표시한다. */
   visibleDocuments?: readonly EditorDocument[];
   progress: number;
+  /** 저장 중에는 하단 저장 버튼과 서류 탭 이동을 막는다. */
   isSaving?: boolean;
-  onSaveDraft: () => void;
+  /** 하단 저장 버튼을 누르면 호출한다. `hideSaveButton`이면 쓰지 않는다. */
+  onSaveDraft?: () => void;
+  /** 화면 안에서 저장하는 서류(포트폴리오)는 하단 저장 버튼을 숨긴다. */
+  hideSaveButton?: boolean;
+  /** 하단 저장 버튼 문구 */
+  saveLabel?: string;
   children: ReactNode;
   footerActions?: ReactNode;
   onDocumentChange?: (document: EditorDocument) => void;
-  statuses?: Partial<Record<EditorDocument, DocumentStatus>>;
+  /** `null`이면 상태를 알 수 없으므로 배지를 숨긴다. */
+  statuses?: Partial<Record<EditorDocument, DocumentStatus | null>>;
 };
 
 export function DocumentEditorLayout({
@@ -38,6 +45,8 @@ export function DocumentEditorLayout({
   progress,
   isSaving = false,
   onSaveDraft,
+  hideSaveButton = false,
+  saveLabel = '임시 저장',
   children,
   footerActions,
   onDocumentChange,
@@ -57,13 +66,14 @@ export function DocumentEditorLayout({
               {displayedDocuments.map(({ id, label }) => {
                 const isActive = id === activeDocument;
                 const status =
-                  statuses?.[id] ??
-                  (isActive && progress > 0
-                    ? progress === 100
-                      ? 'complete'
-                      : 'inProgress'
-                    : 'notStarted');
-                const { label: statusLabel, className: statusClassName } = documentStatuses[status];
+                  statuses?.[id] === null
+                    ? null
+                    : (statuses?.[id] ??
+                      (isActive && progress > 0
+                        ? progress === 100
+                          ? 'complete'
+                          : 'inProgress'
+                        : 'notStarted'));
                 const rowClassName = cn(
                   'text-body2 text-text-secondary flex w-full items-center justify-between gap-2 rounded-lg px-3 py-3',
                   isActive && 'bg-bg-tertiary text-text-primary',
@@ -71,7 +81,11 @@ export function DocumentEditorLayout({
                 const content = (
                   <>
                     {label}
-                    <Badge className={cn('rounded-sm', statusClassName)}>{statusLabel}</Badge>
+                    {status ? (
+                      <Badge className={cn('rounded-sm', documentStatuses[status].className)}>
+                        {documentStatuses[status].label}
+                      </Badge>
+                    ) : null}
                   </>
                 );
 
@@ -84,8 +98,12 @@ export function DocumentEditorLayout({
                     ) : (
                       <button
                         type="button"
+                        disabled={isSaving}
                         onClick={() => onDocumentChange(id)}
-                        className={cn(rowClassName, 'hover:bg-bg-tertiary focus-visible:outline-2')}
+                        className={cn(
+                          rowClassName,
+                          'hover:bg-bg-tertiary focus-visible:outline-2 disabled:cursor-not-allowed disabled:opacity-50',
+                        )}
                       >
                         {content}
                       </button>
@@ -112,12 +130,16 @@ export function DocumentEditorLayout({
 
         <main className="min-w-0">
           {children}
-          <footer className="border-border-light mt-10 flex flex-wrap justify-end gap-3 border-t pt-5">
-            <Button type="button" size="xs" disabled={isSaving} onClick={() => onSaveDraft()}>
-              임시 저장
-            </Button>
-            {footerActions}
-          </footer>
+          {hideSaveButton && !footerActions ? null : (
+            <footer className="border-border-light mt-10 flex flex-wrap justify-end gap-3 border-t pt-5">
+              {hideSaveButton ? null : (
+                <Button type="button" size="xs" disabled={isSaving} onClick={() => onSaveDraft?.()}>
+                  {saveLabel}
+                </Button>
+              )}
+              {footerActions}
+            </footer>
+          )}
         </main>
       </div>
     </div>

@@ -17,11 +17,6 @@ function hasSkillResult(value: unknown): value is Record<string, unknown> {
   return isRecord(value) && (value.status === undefined || value.status === 'complete');
 }
 
-export function getSkillFitScore(skillAnalysis: unknown): number | null {
-  const score = hasSkillResult(skillAnalysis) ? skillAnalysis.overall_score : null;
-  return typeof score === 'number' && Number.isFinite(score) ? score : null;
-}
-
 function nonBlankText(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value : null;
 }

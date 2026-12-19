@@ -11,10 +11,16 @@ import {
   Users,
 } from 'lucide-react';
 
+import type { ApiResourceState } from '@/hooks/use-api-resource';
+import type { InterviewReport } from '@/lib/report-detail-api';
+import {
+  findEvidenceTurns,
+  type ReportSkillFit,
+  type ReportTranscript,
+} from '@/lib/report-view-api';
 import { cn } from '@/lib/utils';
 
-import type { ReportAnalysisPanelProps } from './analysis-body';
-import { EvidenceDialog, ScoreBar } from './analysis-shared';
+import { EvidenceDialog, type EvidenceTurns, ScoreBar } from './analysis-shared';
 import { readSkillAnalysis, type SkillAssessment } from './skill-analysis';
 import { SkillRadar } from './skill-radar';
 
@@ -27,10 +33,30 @@ const accents = {
   logic: { icon: BrainCircuit, text: 'text-teal-700', bar: 'bg-teal-500' },
   collaboration: { icon: Users, text: 'text-primary-700', bar: 'bg-primary-500' },
   adaptability: { icon: ShieldCheck, text: 'text-primary-600', bar: 'bg-primary-400' },
-  technical_accuracy: { icon: BadgeCheck, text: 'text-primary-700', bar: 'bg-primary-700' },
 };
 
-function SkillCard({ skill }: { skill: SkillAssessment }) {
+export type SkillFitPanelProps = {
+  interviewSessionId: string;
+  skillFit: ReportSkillFit;
+  /** 역량 카드 사유·미완료 판정·기술 정확성 인용문에만 쓰는 원본 report */
+  report: InterviewReport | null;
+  transcript: ApiResourceState<ReportTranscript>;
+  onRetryTranscript: () => void;
+};
+
+function evidenceTurns(
+  codes: string[],
+  transcript: ApiResourceState<ReportTranscript>,
+  retry: () => void,
+): EvidenceTurns {
+  if (codes.length === 0) return { status: 'ready', items: [] };
+  if (transcript.status === 'ready') {
+    return { status: 'ready', items: findEvidenceTurns(transcript.data, codes) };
+  }
+  return transcript.status === 'error' ? { status: 'error', retry } : { status: 'loading' };
+}
+
+function SkillCard({ skill, turns }: { skill: SkillAssessment; turns: EvidenceTurns }) {
   const { icon: Icon, text, bar } = accents[skill.key];
   return (
     <article
@@ -53,13 +79,38 @@ function SkillCard({ skill }: { skill: SkillAssessment }) {
       </header>
       <ScoreBar value={skill.score} max={5} color={bar} />
       <p className="text-body2 text-text-secondary flex-1">{skill.rationale}</p>
-      <EvidenceDialog name={skill.label} quotes={skill.quotes} emptyMessage={emptyEvidence} />
+      <EvidenceDialog name={skill.label} turns={turns} emptyMessage={emptyEvidence} />
     </article>
   );
 }
 
-export function SkillFitPanel({ interviewSessionId, report }: ReportAnalysisPanelProps) {
-  const result = readSkillAnalysis(report.skill_analysis);
+function SkillTags({ tags }: { tags: string[] }) {
+  if (tags.length === 0) return <>미제공</>;
+  return (
+    <>
+      <ul aria-label="기술스택 키워드 목록" className="flex flex-wrap gap-1.5">
+        {tags.map((tag) => (
+          <li
+            key={tag}
+            className="bg-bg-tertiary text-body3 text-text-secondary rounded-md px-2 py-1 wrap-anywhere"
+          >
+            {tag}
+          </li>
+        ))}
+      </ul>
+      <p className="text-caption text-text-tertiary mt-2">현재 프로필 기준</p>
+    </>
+  );
+}
+
+export function SkillFitPanel({
+  interviewSessionId,
+  skillFit,
+  report,
+  transcript,
+  onRetryTranscript,
+}: SkillFitPanelProps) {
+  const result = readSkillAnalysis(skillFit, report?.skill_analysis);
   return (
     <section key={interviewSessionId} className="text-text-primary min-w-0 space-y-4">
       <h2 className="text-h4 flex items-center gap-2">
@@ -75,18 +126,22 @@ export function SkillFitPanel({ interviewSessionId, report }: ReportAnalysisPane
                 <dd className="text-body1 font-bold">미제공</dd>
               </div>
               {[
-                { label: 'AI 종합 평가', icon: BadgeCheck },
-                { label: '보유 스킬 키워드', icon: Blocks },
-              ].map(({ label, icon: Icon }) => (
+                { label: 'AI 종합 평가', icon: BadgeCheck, value: '미제공' },
+                {
+                  label: '보유 스킬 키워드',
+                  icon: Blocks,
+                  value: <SkillTags tags={skillFit.skillTags} />,
+                },
+              ].map(({ label, icon: Icon, value }) => (
                 <div
                   key={label}
-                  className="bg-bg-secondary border-border-light rounded-xl border p-4"
+                  className="bg-bg-secondary border-border-light min-w-0 rounded-xl border p-4"
                 >
                   <dt className="text-body2 flex items-center gap-2 font-semibold">
                     <Icon className="size-4" aria-hidden="true" />
                     {label}
                   </dt>
-                  <dd className="text-body2 text-text-tertiary mt-2">미제공</dd>
+                  <dd className="text-body2 text-text-tertiary mt-2">{value}</dd>
                 </div>
               ))}
             </dl>
@@ -118,7 +173,11 @@ export function SkillFitPanel({ interviewSessionId, report }: ReportAnalysisPane
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             {result.skills.map((skill) => (
-              <SkillCard key={skill.key} skill={skill} />
+              <SkillCard
+                key={skill.key}
+                skill={skill}
+                turns={evidenceTurns(skill.evidenceQuestionCodes, transcript, onRetryTranscript)}
+              />
             ))}
           </div>
         </>

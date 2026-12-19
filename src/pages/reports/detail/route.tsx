@@ -1,27 +1,21 @@
-import { type ReactNode, useCallback, useState } from 'react';
+import { type ComponentProps, type ReactNode, useCallback, useState } from 'react';
 import { ChevronLeft } from 'lucide-react';
 import { Link, Navigate, useParams } from 'react-router';
 
 import { Button } from '@/components/ui/button';
-import { type ApiResourceState, useApiResource } from '@/hooks/use-api-resource';
+import { useApiResource } from '@/hooks/use-api-resource';
 import { ApiError } from '@/lib/api-client';
 import { LOGIN_PATH } from '@/lib/auth-paths';
-import { loadReportDetail, type ReportSessionDetail } from '@/lib/report-detail-api';
+import { loadReportDetail } from '@/lib/report-detail-api';
 import { REPORTS_PATH } from '@/lib/report-paths';
+import { loadReportTranscript, loadReportView } from '@/lib/report-view-api';
 import { useReportNavigation } from '../report-navigation';
-import { createPostingLookup, type PostingResources } from './posting-resources';
+import { needsLogin } from './needs-login';
+import { createPostingLookup, type PostingResources, reuseResult } from './posting-resources';
 
 import { sessionDate, SessionSelector } from './session-selector';
 import { ReportSessionView, type ReportTab } from './session-view';
 import { ReportCareers, ReportProfileHeader } from './summary';
-
-function needsLogin(state: ApiResourceState<unknown>) {
-  return (
-    state.status === 'error' &&
-    state.error instanceof ApiError &&
-    (state.error.status === 401 || state.error.isReissueFailure)
-  );
-}
 
 function RetryNotice({ message, retry }: { message: string; retry?: () => void }) {
   return (
@@ -63,15 +57,15 @@ function ReportSection<T>({
 }
 
 type TabSelection = { tab: ReportTab; onTabChange: (tab: ReportTab) => void };
+type SessionData = Pick<
+  ComponentProps<typeof ReportSessionView>,
+  'detail' | 'view' | 'loadTranscript'
+>;
 
 function PostingSession({
-  detail,
   resources,
-  ...selection
-}: TabSelection & {
-  detail: ReportSessionDetail;
-  resources: PostingResources;
-}) {
+  ...session
+}: TabSelection & SessionData & { resources: PostingResources }) {
   const posting = useApiResource(resources.posting);
   const sessions = useApiResource(resources.sessions);
   const { profile } = useReportNavigation();
@@ -86,8 +80,7 @@ function PostingSession({
     posting.state.error.status === 404;
   return (
     <ReportSessionView
-      detail={detail}
-      {...selection}
+      {...session}
       header={
         <>
           <ReportSection resource={profile} label="프로필">
@@ -110,7 +103,10 @@ function PostingSession({
                 unavailable="회차 정보를 확인할 수 없어요."
               >
                 {(items) => (
-                  <SessionSelector sessions={items} selectedId={detail.interviewSessionId} />
+                  <SessionSelector
+                    sessions={items}
+                    selectedId={session.detail.interviewSessionId}
+                  />
                 )}
               </ReportSection>
             )}
@@ -133,9 +129,16 @@ function SelectedSession({
 }: TabSelection & { sessionId: string; lookup: ReturnType<typeof createPostingLookup> }) {
   const load = useCallback(
     async (signal?: AbortSignal) => {
-      const detail = await loadReportDetail(sessionId, signal);
+      // 사유·미완료 판정은 원본 세션 상세에, 점수·컬처핏은 가공된 `/report`에 있다.
+      const [detail, view] = await Promise.all([
+        loadReportDetail(sessionId, signal),
+        loadReportView(sessionId, signal),
+      ]);
       const resources = signal?.aborted ? null : lookup(detail.postingPublicId);
-      return { detail, resources };
+      const loadTranscript = reuseResult((transcriptSignal) =>
+        loadReportTranscript(detail.interviewSessionId, transcriptSignal),
+      );
+      return { session: { detail, view, loadTranscript }, resources };
     },
     [sessionId, lookup],
   );
@@ -155,19 +158,21 @@ function SelectedSession({
       return <RetryNotice message="이 리포트를 볼 권한이 없어요." />;
     return <RetryNotice message="리포트를 불러오지 못했어요." retry={retry} />;
   }
-  const { detail, resources } = state.data;
+  const { session, resources } = state.data;
   if (!resources) {
     return (
       <ReportSessionView
-        detail={detail}
+        {...session}
         {...selection}
         header={
-          <p className="text-body2 text-text-secondary">{sessionDate(detail.startedAt)} 면접</p>
+          <p className="text-body2 text-text-secondary">
+            {sessionDate(session.detail.startedAt)} 면접
+          </p>
         }
       />
     );
   }
-  return <PostingSession resources={resources} detail={detail} {...selection} />;
+  return <PostingSession resources={resources} {...session} {...selection} />;
 }
 
 export default function ReportDetailRoute() {
