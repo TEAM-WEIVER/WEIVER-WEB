@@ -16,7 +16,7 @@ const meta = {
     docs: {
       description: {
         component:
-          '공고 조회 완료 후 기존 값을 채운 수정 화면. 취소/뒤로가기는 onBack, 저장은 onSubmit으로 연결합니다. 실제 저장 및 이동은 수행하지 않으며 API 연동은 #153에서 진행합니다.',
+          '공고 조회 완료 후 기존 값을 채운 수정 화면. 취소/뒤로가기는 onBack, 저장은 onSubmit으로 연결합니다. 바뀐 항목만 PATCH 하고 상세로 이동하는 동작은 라우트(#262)에서 처리합니다.',
       },
     },
   },
@@ -63,8 +63,22 @@ export const Save: Story = {
 export const Cancel: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
+    await userEvent.type(canvas.getByRole('textbox', { name: '회사명 *' }), ' 변경');
     await userEvent.click(canvas.getByRole('button', { name: '취소' }));
     await expect(args.onBack).toHaveBeenCalledOnce();
+    await userEvent.click(canvas.getByRole('button', { name: '공고 상세' }));
+    await expect(args.onBack).toHaveBeenCalledTimes(2);
+    await expect(args.onSubmit).not.toHaveBeenCalled();
+  },
+};
+export const MissingCompanyName: Story = {
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const company = canvas.getByRole('textbox', { name: '회사명 *' });
+    await userEvent.clear(company);
+    await userEvent.click(canvas.getByRole('button', { name: '변경사항 저장' }));
+    await expect(company).toHaveAccessibleDescription('회사명을 입력해주세요.');
+    await expect(company).toHaveAttribute('aria-invalid', 'true');
     await expect(args.onSubmit).not.toHaveBeenCalled();
   },
 };

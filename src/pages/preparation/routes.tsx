@@ -8,15 +8,17 @@ import { useCoverLetter, type CoverLetterState } from '@/hooks/use-cover-letter'
 import { useJobPosting } from '@/hooks/use-job-posting';
 import { usePortfolio, type PortfolioState } from '@/hooks/use-portfolio';
 import { toCoverLetterDocumentStatus } from '@/lib/cover-letter-api';
-import { createJobPosting, loadJobPostings } from '@/lib/job-posting-api';
+import { createJobPosting, loadJobPostings, updateJobPosting } from '@/lib/job-posting-api';
 import { toPortfolioDocumentStatus, toPortfolioErrorMessage } from '@/lib/portfolio-api';
 import {
   PREPARATION_PATH,
   interviewPreparationPath,
   masterResumePath,
   postingDocumentPath,
+  postingEditPath,
   postingPath,
 } from '@/lib/preparation-paths';
+import { requestWithDeadline } from '@/lib/request-with-deadline';
 import { usePreparationStore } from '@/store/preparation-store';
 import { toast } from '@/store/toast-store';
 
@@ -24,6 +26,7 @@ import { getPostingDocuments } from '@/lib/preparation-documents';
 import { PostingLoadState } from './_components/posting-load-state';
 import { CoverLetterEditor } from './cover-letter/cover-letter-editor';
 import PreparationDetailPage, { type PostingDetailState } from './detail/page';
+import PreparationEditPage from './edit/page';
 import PreparationListPage from './list/page';
 import PreparationNewPage from './new/page';
 import { PortfolioEditor } from './portfolio/portfolio-editor';
@@ -150,6 +153,7 @@ export function PreparationDetailRoute() {
       detail={detail}
       onBack={() => navigate(PREPARATION_PATH)}
       onSelectPosting={(id) => navigate(postingPath(id))}
+      onEdit={(id) => navigate(postingEditPath(id))}
       onRetry={() => {
         if (posting.status === 'error') retry();
         if (list.state.status === 'error') list.retry();
@@ -162,7 +166,34 @@ export function PreparationDetailRoute() {
 
 export function PreparationEditRoute() {
   const { postingId = '' } = useParams();
-  return <Navigate to={postingPath(postingId)} replace />;
+  const navigate = useNavigate();
+  const { state, retry } = useJobPosting(postingId);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  if (state.status === 'notFound') return <MissingPosting />;
+  if (state.status !== 'ready') return <PostingLoadState status={state.status} onRetry={retry} />;
+  const { posting } = state;
+  return (
+    <PreparationEditPage
+      key={posting.id}
+      posting={posting}
+      onBack={() => navigate(postingPath(posting.id))}
+      onSubmit={async (values) => {
+        const path = window.location.pathname;
+        await requestWithDeadline(
+          (signal) => updateJobPosting(posting.id, posting, values, signal),
+          new AbortController(),
+        );
+        // 응답을 기다리는 동안 화면을 벗어났다면 이동시키지 않는다.
+        if (mounted.current && window.location.pathname === path) navigate(postingPath(posting.id));
+      }}
+    />
+  );
 }
 
 export { MasterResumeRoute } from './resume/master-resume-route';

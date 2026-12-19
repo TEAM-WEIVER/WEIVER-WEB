@@ -62,6 +62,50 @@ export async function createJobPosting({
   return data.postingPublicId;
 }
 
+export type JobPostingUpdateBody = {
+  companyName?: string;
+  positionName?: string;
+  description?: string;
+  url?: string | null;
+};
+
+/**
+ * 조회한 공고와 폼 값을 비교해 바뀐 항목만 담는다. 양쪽 모두 앞뒤 공백을 지우고 비교하며
+ * 빈 URL과 없는 URL은 같게 본다. 바뀐 항목이 없으면 `null`을 돌려준다.
+ */
+export function toJobPostingUpdateBody(
+  current: JobPostingDetail,
+  values: JobPostingValues,
+): JobPostingUpdateBody | null {
+  const body: JobPostingUpdateBody = {};
+  const companyName = values.companyName.trim();
+  const positionName = values.positionName.trim();
+  const description = values.content.trim();
+  const url = values.sourceUrl.trim();
+  if (companyName !== current.companyName.trim()) body.companyName = companyName;
+  if (positionName !== current.positionName.trim()) body.positionName = positionName;
+  if (description !== current.content.trim()) body.description = description;
+  if (url !== current.sourceUrl.trim()) body.url = url || null;
+  return Object.keys(body).length ? body : null;
+}
+
+/** 바뀐 항목만 PATCH 한다. 바뀐 항목이 없으면 요청하지 않고 `false`를 돌려준다. */
+export async function updateJobPosting(
+  id: string,
+  current: JobPostingDetail,
+  values: JobPostingValues,
+  signal?: AbortSignal,
+) {
+  const body = toJobPostingUpdateBody(current, values);
+  if (!body) return false;
+  await apiRequest<unknown>(`${JOB_POSTINGS_API_PATH}/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body,
+    signal,
+  });
+  return true;
+}
+
 export function isJobPostingNotFound(error: unknown) {
   return error instanceof ApiError && !error.isReissueFailure && error.status === 404;
 }

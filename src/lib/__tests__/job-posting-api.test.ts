@@ -7,6 +7,8 @@ import {
   isJobPostingNotFound,
   loadJobPosting,
   loadJobPostings,
+  toJobPostingUpdateBody,
+  updateJobPosting,
 } from '../job-posting-api';
 
 const request = vi.spyOn(client, 'apiRequest');
@@ -85,5 +87,81 @@ describe('job-posting-api', () => {
     for (const name of ['companyName', 'positionName'] as const) {
       expect(jobPostingSchema.safeParse({ ...max, [name]: '가'.repeat(256) }).success).toBe(false);
     }
+  });
+
+  describe('수정 본문', () => {
+    const current = posting;
+    const same = {
+      companyName: '위버',
+      positionName: '개발자',
+      content: '공고 내용',
+      sourceUrl: 'https://example.com/job',
+    };
+
+    it('바뀐 항목만 서버 필드명으로 담는다', () => {
+      expect(toJobPostingUpdateBody(current, { ...same, companyName: '새 회사' })).toEqual({
+        companyName: '새 회사',
+      });
+      expect(toJobPostingUpdateBody(current, { ...same, positionName: '디자이너' })).toEqual({
+        positionName: '디자이너',
+      });
+      expect(toJobPostingUpdateBody(current, { ...same, content: '새 본문' })).toEqual({
+        description: '새 본문',
+      });
+    });
+
+    it('URL을 비우면 null, 새로 입력하거나 바꾸면 문자열을 보낸다', () => {
+      expect(toJobPostingUpdateBody(current, { ...same, sourceUrl: '' })).toEqual({ url: null });
+      expect(
+        toJobPostingUpdateBody(current, { ...same, sourceUrl: 'https://example.com/new' }),
+      ).toEqual({ url: 'https://example.com/new' });
+      expect(
+        toJobPostingUpdateBody(
+          { ...current, sourceUrl: '' },
+          { ...same, sourceUrl: 'https://example.com/new' },
+        ),
+      ).toEqual({ url: 'https://example.com/new' });
+    });
+
+    it('앞뒤 공백 차이만 있으면 바뀐 것이 없다', () => {
+      expect(toJobPostingUpdateBody(current, same)).toBeNull();
+      expect(
+        toJobPostingUpdateBody(current, {
+          companyName: ' 위버 ',
+          positionName: '개발자  ',
+          content: '\n공고 내용\n',
+          sourceUrl: ' https://example.com/job ',
+        }),
+      ).toBeNull();
+      expect(
+        toJobPostingUpdateBody(
+          { ...current, companyName: ' 위버 ', content: '공고 내용\n', sourceUrl: '' },
+          { ...same, sourceUrl: ' ' },
+        ),
+      ).toBeNull();
+    });
+
+    it('바뀐 항목을 인코딩한 ID로 PATCH 하고, 없으면 요청하지 않는다', async () => {
+      const signal = new AbortController().signal;
+      request.mockResolvedValue({ data: { postingPublicId: 'a/b', jdVersion: 2 } });
+      await expect(
+        updateJobPosting('a/b', current, { ...same, companyName: '새 회사' }, signal),
+      ).resolves.toBe(true);
+      expect(request).toHaveBeenCalledWith('/api/job-postings/a%2Fb', {
+        method: 'PATCH',
+        body: { companyName: '새 회사' },
+        signal,
+      });
+      request.mockClear();
+      await expect(updateJobPosting('a/b', current, same)).resolves.toBe(false);
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it('수정 실패는 그대로 전달한다', async () => {
+      request.mockRejectedValue(new client.ApiError('none', 404, 'JOB_POSTING_NOT_FOUND'));
+      await expect(
+        updateJobPosting('posting-a', current, { ...same, companyName: '새 회사' }),
+      ).rejects.toMatchObject({ status: 404 });
+    });
   });
 });

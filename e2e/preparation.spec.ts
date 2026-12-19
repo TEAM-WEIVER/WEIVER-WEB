@@ -764,9 +764,7 @@ test('AC4 등록에 실패하면 입력값을 유지하고 실패 문구를 보�
   await expect(page).toHaveURL('/preparation/new');
 });
 
-test('AC5·AC8 상세는 새로고침해도 보이고 URL 없는 원문 링크와 수정·삭제를 막는다', async ({
-  page,
-}) => {
+test('AC5·AC8 상세는 새로고침해도 보이고 URL 없는 원문 링크와 삭제를 막는다', async ({ page }) => {
   await mockMember(page);
   await page.goto('/preparation/posting-1');
   for (let visit = 0; visit < 2; visit++) {
@@ -775,9 +773,9 @@ test('AC5·AC8 상세는 새로고침해도 보이고 URL 없는 원문 링크�
       page.getByRole('navigation', { name: '지원 공고 빠르게 보기' }).getByRole('button'),
     ).toHaveCount(1);
     await expect(page.getByRole('link', { name: '원본 채용공고 새 창 열기' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: '수정', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: '수정', exact: true })).toBeEnabled();
     await expect(page.getByRole('button', { name: '삭제', exact: true })).toBeDisabled();
-    await expect(page.getByText('수정·삭제는 준비 중이에요.')).toBeVisible();
+    await expect(page.getByText('삭제는 준비 중이에요.')).toBeVisible();
     await page.reload();
   }
 });
@@ -798,6 +796,7 @@ test('AC6 없는 공고는 로딩 뒤 상세·서류·마스터본·면접 준�
 });
 
 for (const path of [
+  '/preparation/posting-1/edit',
   '/preparation/posting-1/resume',
   '/preparation/posting-1/cover-letter',
   '/preparation/posting-1/portfolio',
@@ -818,11 +817,119 @@ for (const path of [
   });
 }
 
-test('AC9 수정 주소를 직접 열면 상세로 이동한다', async ({ page }) => {
-  await mockMember(page);
-  await page.goto('/preparation/posting-1/edit');
-  await expect(page).toHaveURL('/preparation/posting-1');
-  await expect(page.getByRole('heading', { level: 1, name: '프론트엔드 개발자' })).toBeVisible();
+test.describe('#262 지원 공고 수정', () => {
+  const sourceUrl = 'https://example.com/jobs/1';
+  const companyInput = (page: Page) => page.getByLabel('회사명 *', { exact: true });
+  const saveButton = (page: Page) => page.getByRole('button', { name: '변경사항 저장' });
+  const sidebar = (page: Page) => page.getByRole('navigation', { name: '지원 공고 빠르게 보기' });
+
+  test('AC1·AC2 상세에서 수정 화면에 들어가 회사명만 PATCH 하고 상세·사이드바에 반영한다', async ({
+    page,
+  }) => {
+    const api = await mockMember(page, false, [{ ...serverPosting, url: sourceUrl }]);
+    await page.goto('/preparation/posting-1');
+    await page.getByRole('button', { name: '수정', exact: true }).click();
+    await expect(page).toHaveURL('/preparation/posting-1/edit');
+    await expect(page.getByRole('heading', { level: 1, name: '지원 공고 수정' })).toBeVisible();
+    await expect(companyInput(page)).toHaveValue('위버');
+    await expect(page.getByLabel('포지션명 *', { exact: true })).toHaveValue('프론트엔드 개발자');
+    await expect(page.getByLabel('채용공고 URL (선택)')).toHaveValue(sourceUrl);
+    await expect(page.getByRole('textbox', { name: '채용 공고 내용 *', exact: true })).toHaveValue(
+      'React 서비스 개발',
+    );
+    await companyInput(page).fill('바뀐 회사');
+    await saveButton(page).click();
+    await expect(page).toHaveURL('/preparation/posting-1');
+    expect(api.updated).toEqual([{ companyName: '바뀐 회사' }]);
+    await expect(page.getByRole('main').getByText('바뀐 회사').first()).toBeVisible();
+    await expect(sidebar(page)).toContainText('바뀐 회사');
+    await expect(page.getByRole('link', { name: '원본 채용공고 새 창 열기' })).toBeVisible();
+  });
+
+  test('AC3 URL을 비우고 저장하면 url: null을 보내고 원문 링크가 사라진다', async ({ page }) => {
+    const api = await mockMember(page, false, [{ ...serverPosting, url: sourceUrl }]);
+    await page.goto('/preparation/posting-1');
+    await expect(page.getByRole('link', { name: '원본 채용공고 새 창 열기' })).toBeVisible();
+    await page.goto('/preparation/posting-1/edit');
+    await page.getByLabel('채용공고 URL (선택)').fill('');
+    await saveButton(page).click();
+    await expect(page).toHaveURL('/preparation/posting-1');
+    expect(api.updated).toEqual([{ url: null }]);
+    await expect(page.getByRole('heading', { level: 1, name: '프론트엔드 개발자' })).toBeVisible();
+    await expect(page.getByRole('link', { name: '원본 채용공고 새 창 열기' })).toHaveCount(0);
+  });
+
+  test('AC4 앞뒤 공백만 바꾸면 요청 없이 상세로 이동한다', async ({ page }) => {
+    const api = await mockMember(page);
+    await page.goto('/preparation/posting-1/edit');
+    await companyInput(page).fill('  위버  ');
+    await saveButton(page).click();
+    await expect(page).toHaveURL('/preparation/posting-1');
+    await expect(page.getByRole('heading', { level: 1, name: '프론트엔드 개발자' })).toBeVisible();
+    expect(api.updated).toEqual([]);
+  });
+
+  test('AC5 회사명을 비우면 요청 없이 필드 오류를 보인다', async ({ page }) => {
+    const api = await mockMember(page);
+    await page.goto('/preparation/posting-1/edit');
+    await companyInput(page).fill('');
+    await saveButton(page).click();
+    await expect(page.getByText('회사명을 입력해주세요.')).toBeVisible();
+    await expect(page).toHaveURL('/preparation/posting-1/edit');
+    expect(api.updated).toEqual([]);
+  });
+
+  for (const { label, status, json } of [
+    { label: '500', status: 500, json: {} },
+    {
+      label: '404',
+      status: 404,
+      json: { errorCode: 'JOB_POSTING_NOT_FOUND', message: '공고를 찾을 수 없습니다.' },
+    },
+  ]) {
+    test(`AC6 수정이 ${label}로 실패하면 입력값을 유지하고 실패 문구를 보인다`, async ({
+      page,
+    }) => {
+      await mockMember(page);
+      let patchCount = 0;
+      await page.route('**/api/job-postings/posting-1', (route) => {
+        if (route.request().method() !== 'PATCH') return route.fallback();
+        patchCount++;
+        return route.fulfill({ status, json });
+      });
+      await page.goto('/preparation/posting-1/edit');
+      await companyInput(page).fill('바뀐 회사');
+      await saveButton(page).click();
+      await expect(page.getByRole('alert')).toContainText(
+        '변경사항을 저장하지 못했어요. 입력한 내용을 확인하고 다시 시도해주세요.',
+      );
+      await expect(companyInput(page)).toHaveValue('바뀐 회사');
+      await expect(page).toHaveURL('/preparation/posting-1/edit');
+      expect(patchCount).toBe(1);
+    });
+  }
+
+  test('AC7 없는 공고의 수정 주소는 안내와 목록 링크만 보인다', async ({ page }) => {
+    await mockMember(page);
+    await page.goto('/preparation/missing/edit');
+    await expect(page.getByRole('heading', { name: '공고를 찾을 수 없어요.' })).toBeVisible();
+    await expect(page.getByRole('link', { name: '지원 공고 목록으로 돌아가기' })).toBeVisible();
+    await expect(companyInput(page)).toHaveCount(0);
+  });
+
+  test('AC8 취소나 뒤로 버튼을 누르면 요청 없이 상세로 돌아간다', async ({ page }) => {
+    const api = await mockMember(page);
+    for (const name of ['취소', '공고 상세']) {
+      await page.goto('/preparation/posting-1/edit');
+      await companyInput(page).fill('바뀐 회사');
+      await page.getByRole('button', { name, exact: true }).click();
+      await expect(page).toHaveURL('/preparation/posting-1');
+      await expect(
+        page.getByRole('heading', { level: 1, name: '프론트엔드 개발자' }),
+      ).toBeVisible();
+    }
+    expect(api.updated).toEqual([]);
+  });
 });
 
 for (const status of [401, 403]) {

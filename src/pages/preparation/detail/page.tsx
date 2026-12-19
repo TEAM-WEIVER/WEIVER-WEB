@@ -125,9 +125,9 @@ export default function PreparationDetailPage({
                 />
               </div>
             </div>
-            {!onEdit && !onDelete ? (
+            {!onDelete ? (
               <p className="text-body3 text-text-tertiary -mt-3 mb-4 text-right">
-                수정·삭제는 준비 중이에요.
+                {onEdit ? '삭제는 준비 중이에요.' : '수정·삭제는 준비 중이에요.'}
               </p>
             ) : null}
             <div className="space-y-6">
