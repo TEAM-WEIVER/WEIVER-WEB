@@ -1,19 +1,29 @@
 import { describe, expect, it } from 'vitest';
 
-import { reportAnalysisA } from '@/mocks/fixtures/report-analysis';
+import { toReportView } from '@/lib/report-view-api';
+import { reportAnalysisA, reportFitA } from '@/mocks/fixtures/report-analysis';
 
 import { readSkillAnalysis } from './skill-analysis';
 
-describe('스킬핏 원문 해석', () => {
-  it('완성된 리포트의 점수·사유와 미평가를 구분한다', () => {
-    const result = readSkillAnalysis(reportAnalysisA.skill_analysis);
-    expect(result.state).toBe('ready');
+const id = '23400000-0000-4000-8000-00000000000a';
+function skillFit(fit: object = reportFitA) {
+  const view = toReportView({ interview_session_id: id, ...fit }, id);
+  if (!view) throw new Error('가공 리포트가 필요합니다.');
+  return view.skillFit;
+}
+
+describe('스킬핏 해석', () => {
+  it('점수는 /report에서, 역량 사유는 원본에서 읽고 근거 질문 코드를 넘긴다', () => {
+    const result = readSkillAnalysis(skillFit(), reportAnalysisA.skill_analysis);
     if (result.state !== 'ready') throw new Error('완성된 스킬핏 리포트가 필요합니다.');
     expect(result.technical).toMatchObject({
       label: '기술 정확성',
       score: 4,
       rationale: '캐시와 재검증 절차를 구분했습니다.',
     });
+    expect(result.technical.quotes.map(({ quote }) => quote)).toEqual([
+      'ETag로 캐시를 재검증합니다.',
+    ]);
     expect(result.skills.map((s) => [s.label, s.score])).toEqual([
       ['성장가능성', 4],
       ['일관성', 3],
@@ -22,93 +32,59 @@ describe('스킬핏 원문 해석', () => {
       ['협업 및 팀워크', 5],
       ['대처능력', 3],
     ]);
+    expect(result.skills[0]).toMatchObject({
+      rationale: '실험 결과를 다음 작업에 반영했습니다.',
+      evidenceQuestionCodes: ['S_02_00', 'S_02_01'],
+    });
   });
 
-  it('전달된 ID 순서로 같은 역량의 활성 인용만 읽고 원문과 서로 다른 ID를 보존한다', () => {
-    const first = { id: 'one', criterion: 'learning', status: 'active', quote: ' 원문 ' };
-    const second = { ...first, id: 'two' };
-    const result = readSkillAnalysis({
+  it('기술 정확성 인용문은 원본의 근거 ID 순서로 같은 기준의 활성 인용만 읽는다', () => {
+    const first = { id: 'one', criterion: 'technical_accuracy', status: 'active', quote: ' 원문 ' };
+    const result = readSkillAnalysis(skillFit(), {
       criteria_summary: {
-        learning: {
+        technical_accuracy: {
           assessment_status: 'scored',
-          score: 5,
+          score: 4,
           evidence_ids: ['two', 'one', 'two', 'missing', 'other', 'old', 'blank', null],
-          context_evidence_ids: ['context'],
         },
       },
       evidence: [
         first,
-        second,
+        { ...first, id: 'two' },
         { ...first, id: 'other', criterion: 'logic' },
         { ...first, id: 'old', status: 'retracted' },
         { ...first, id: 'blank', quote: '   ' },
-        { ...first, id: 'context' },
         null,
       ],
     });
-    if (result.state !== 'ready') throw new Error('구버전 리포트의 개별 평가가 누락됐습니다.');
-    expect(result.skills[0].quotes.map((q) => [q.id, q.quote])).toEqual([
-      ['two', ' 원문 '],
-      ['one', ' 원문 '],
-    ]);
-    expect(result.technical.rationale).toBe('평가 사유 미제공');
-    expect(result.technical.score).toBeNull();
+    if (result.state !== 'ready') throw new Error('기술 정확성 평가가 필요합니다.');
+    expect(result.technical.quotes.map(({ id }) => id)).toEqual(['two', 'one']);
   });
 
-  it.each(['', ' \t '])('빈 근거 ID %j만 남은 구형 응답은 빈 분석이다', (id) => {
-    expect(
-      readSkillAnalysis({
-        criteria_summary: { learning: { evidence_ids: [id, 'missing'] } },
-        evidence: [{ id, criterion: 'learning', status: 'active', quote: '연결되지 않은 답변' }],
-      }).state,
-    ).toBe('empty');
-  });
-
-  it('평가와 함께 온 공백 ID는 제외하고 유효 ID는 원본 그대로 연결한다', () => {
-    const record = { criterion: 'learning', status: 'active', quote: '측정 결과를 검토했습니다.' };
-    const valid = { ...record, id: ' answer-1 ' };
-    const result = readSkillAnalysis({
-      criteria_summary: {
-        learning: { assessment_status: 'scored', score: 4, evidence_ids: ['', ' ', valid.id] },
+  it('원본이 없거나 사유가 비면 평가 사유 미제공으로 보인다', () => {
+    const fit = skillFit({
+      ...reportFitA,
+      skill_fit: {
+        ...reportFitA.skill_fit,
+        technical_accuracy: { level: null, description: null },
       },
-      evidence: [{ ...record, id: '' }, { ...record, id: ' ' }, valid],
     });
-    expect(result).toMatchObject({ state: 'ready' });
-    if (result.state === 'ready') {
-      expect(result.skills[0].quotes.map(({ id }) => id)).toEqual([valid.id]);
-    }
-  });
-
-  it.each([
-    ['scored', '4'],
-    ['scored', 6],
-    ['scored', 0],
-    ['scored', 2.5],
-    ['not_observed', 4],
-  ])('상태 %s, 점수 %s는 미평가로 처리한다', (status, score) => {
-    const result = readSkillAnalysis({
-      criteria_summary: { technical_accuracy: { assessment_status: status, score } },
+    const result = readSkillAnalysis(fit, null);
+    if (result.state !== 'ready') throw new Error('역량 점수가 필요합니다.');
+    expect(result.technical).toMatchObject({
+      score: null,
+      rationale: '평가 사유 미제공',
+      quotes: [],
     });
-    if (result.state !== 'ready') throw new Error('스킬핏 항목이 누락됐습니다.');
-    expect(result.technical.score).toBeNull();
+    expect(result.skills.every(({ rationale }) => rationale === '평가 사유 미제공')).toBe(true);
   });
 
-  it.each([
-    null,
-    [],
-    {},
-    { criteria_summary: {} },
-    { criteria_summary: { unknown: {} } },
-    { criteria_summary: { learning: {} } },
-    { criteria_summary: { learning: { criterion: 'learning' } } },
-    { criteria_summary: { learning: { criterion: 'logic' } } },
-    { status: 'pending', criteria_summary: { technical_accuracy: {} } },
-  ])('해석 가능한 평가가 없으면 빈 분석이다', (value) => {
-    expect(readSkillAnalysis(value).state).toBe('empty');
+  it('역량 점수와 기술 정확성 등급이 모두 없으면 빈 분석이다', () => {
+    expect(readSkillAnalysis(skillFit({}), reportAnalysisA.skill_analysis).state).toBe('empty');
   });
 
-  it.each(['partial', 'failed'])('미완료 상태 %s에서는 개별 점수를 노출하지 않는다', (status) => {
-    expect(readSkillAnalysis({ ...reportAnalysisA.skill_analysis, status }).state).toBe(
+  it.each(['partial', 'failed'])('원본이 미완료 상태 %s이면 점수를 노출하지 않는다', (status) => {
+    expect(readSkillAnalysis(skillFit(), { ...reportAnalysisA.skill_analysis, status }).state).toBe(
       'incomplete',
     );
   });

@@ -1,8 +1,8 @@
 import { BriefcaseBusiness, Compass, Sparkles, UserRound } from 'lucide-react';
 
-import { getReportReasons, getSkillFitScore } from '@/lib/report-analysis';
-import { getCultureFitStyle } from '@/lib/report-culture-style';
+import { getReportReasons } from '@/lib/report-analysis';
 import type { InterviewReport, ReportCareer, ReportProfile } from '@/lib/report-detail-api';
+import type { ReportView } from '@/lib/report-view-api';
 import { cn } from '@/lib/utils';
 
 const emptyBox =
@@ -40,8 +40,9 @@ export function ReportProfileHeader({ profile }: { profile: ReportProfile | null
   );
 }
 
-export function ReportSummary({ report }: { report: InterviewReport }) {
-  const reasons = getReportReasons(report.skill_analysis);
+/** 사유 문장은 `/report`에 없으므로 원본 report에서 읽는다. */
+export function ReportSummary({ report }: { report: InterviewReport | null }) {
+  const reasons = getReportReasons(report?.skill_analysis);
   return (
     <section className="min-w-0 space-y-4">
       <h2 className="text-h4 text-text-primary flex items-center gap-2">
@@ -74,9 +75,10 @@ export function ReportSummary({ report }: { report: InterviewReport }) {
   );
 }
 
-export function ReportScorePanel({ report }: { report: InterviewReport | null }) {
-  const score = getSkillFitScore(report?.skill_analysis);
-  const style = getCultureFitStyle(report?.culture_analysis);
+export function ReportScorePanel({ view }: { view: ReportView | null }) {
+  const score = view?.skillFit.overallScore ?? null;
+  const style = view?.cultureFit.style ?? null;
+  const tags = view?.skillFit.skillTags ?? [];
   const metricBox =
     'mt-2 flex min-h-16 items-center rounded-lg border border-border-default bg-bg-tertiary px-3';
 
@@ -111,10 +113,30 @@ export function ReportScorePanel({ report }: { report: InterviewReport | null })
           </dd>
         </div>
         <div className="col-span-2">
-          <dt>기술스택 키워드</dt>
-          <dd className="bg-bg-tertiary text-body3 mt-2 inline-block rounded-md px-2 py-1">
-            미제공
-          </dd>
+          <dt>
+            기술스택 키워드
+            {tags.length > 0 ? (
+              <span className="text-caption text-text-tertiary ml-2">현재 프로필 기준</span>
+            ) : null}
+          </dt>
+          {tags.length > 0 ? (
+            <dd className="mt-2">
+              <ul aria-label="기술스택 키워드 목록" className="flex flex-wrap gap-1.5">
+                {tags.map((tag) => (
+                  <li
+                    key={tag}
+                    className="bg-bg-tertiary text-body3 rounded-md px-2 py-1 wrap-anywhere"
+                  >
+                    {tag}
+                  </li>
+                ))}
+              </ul>
+            </dd>
+          ) : (
+            <dd className="bg-bg-tertiary text-body3 mt-2 inline-block rounded-md px-2 py-1">
+              미제공
+            </dd>
+          )}
         </div>
       </dl>
     </aside>

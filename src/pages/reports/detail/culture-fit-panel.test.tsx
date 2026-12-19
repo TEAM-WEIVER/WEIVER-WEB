@@ -1,85 +1,69 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { reportAnalysisA, reportAnalysisB } from '@/mocks/fixtures/report-analysis';
+import { reportFitA } from '@/mocks/fixtures/report-analysis';
 
+import { viewA, viewB, viewOf } from '../_storybook/report-views';
 import { CultureFitPanel } from './culture-fit-panel';
 
 afterEach(cleanup);
 
-function renderAnalysis(cultureAnalysis: unknown) {
+function renderCulture(cultureFit: object) {
   return render(
     <CultureFitPanel
       interviewSessionId="session-a"
-      report={{ ...reportAnalysisA, culture_analysis: cultureAnalysis }}
+      cultureFit={viewOf({ ...reportFitA, culture_fit: cultureFit }).cultureFit}
     />,
   );
 }
 
 describe('컬처핏 분석', () => {
-  it.each([
-    [0, 0, '공격적 혁신가'],
-    [0, -0.1, '포용적 혁신가'],
-    [-0.1, 0, '전략적 수호자'],
-    [-0.1, -0.1, '안정적 조력가'],
-    [Infinity, 0, '미제공'],
-    [0.2, undefined, '미제공'],
-  ])('좌표 (%s, %s)의 유형을 %s로 표시한다', (x, y, expectedStyle) => {
-    renderAnalysis({ culture_axis: { x_axis: x, y_axis: y } });
-    expect(screen.getByRole('heading', { name: String(expectedStyle) })).toBeVisible();
+  it('/report의 스타일·상위 2축·4축·하위 가치 퍼센트를 그대로 보인다', () => {
+    render(<CultureFitPanel interviewSessionId="a" cultureFit={viewA.cultureFit} />);
+    expect(screen.getByRole('heading', { name: '공격적 혁신가' })).toBeVisible();
+    const ranked = within(screen.getByRole('list', { name: '상위 축' })).getAllByRole('listitem');
+    expect(ranked.map((item) => item.textContent)).toEqual(['자율·혁신 84%', '성과·영향 76%']);
+    const cards = screen.getAllByRole('article');
+    expect(cards).toHaveLength(4);
+    expect(within(cards[0]).getByText('84%', { exact: true })).toBeVisible();
+    expect(within(cards[0]).getByText('자기방향').nextElementSibling).toHaveTextContent('88%');
+    expect(within(cards[3]).getByText('보편주의').nextElementSibling).toHaveTextContent('55%');
+  });
+
+  it('스타일이 null이면 미제공, 명시적 0과 빠진 하위 가치를 구분한다', () => {
+    render(<CultureFitPanel interviewSessionId="b" cultureFit={viewB.cultureFit} />);
+    expect(screen.getByRole('heading', { name: '미제공' })).toBeVisible();
+    const cards = screen.getAllByRole('article');
+    expect(within(cards[0]).getAllByText('미제공')).toHaveLength(3);
+    expect(within(cards[2]).getAllByText('0%')).toHaveLength(2);
+    expect(within(cards[2]).getAllByText('미제공')).toHaveLength(2);
+  });
+
+  it('상위 축이 없으면 상위 축 미제공을 보인다', () => {
+    renderCulture({ ...reportFitA.culture_fit, top_two_axes: [] });
     expect(screen.getByText('상위 축 미제공')).toBeVisible();
   });
 
-  it('반올림 전 원점수로 순위를 구하고 같은 원점수는 축의 표시 순서를 따른다', () => {
-    renderAnalysis({
-      culture_axis_scores: {
-        openness_to_change: 0.841,
-        self_enhancement: 0.843,
-        conservation: 0.843,
-        self_transcendence: 0.843,
-      },
-    });
-    const ranked = within(screen.getByRole('list', { name: '상위 축' })).getAllByRole('listitem');
-    expect(ranked.map((item) => item.textContent)).toEqual(['성과·영향 84%', '안정·질서 84%']);
-  });
-
-  it('축 점수와 하위 가치를 각각 판독해 0, 누락, 범위 밖 값을 구분한다', () => {
-    renderAnalysis({
-      culture_axis_scores: {
-        openness_to_change: 0,
-        self_enhancement: '0.9',
-        self_transcendence: -0.01,
-      },
-      extracted_culturefit: { 안전: 0, 순응: 0.4, 전통: 1.1 },
-    });
-    const cards = screen.getAllByRole('article');
-    expect(cards).toHaveLength(4);
-    expect(within(cards[0]).getByText('0%', { exact: true })).toBeVisible();
-    expect(within(cards[0]).getAllByText('미제공')).toHaveLength(3);
-    expect(within(cards[2]).getByText('0%', { exact: true })).toBeVisible();
-    expect(within(cards[2]).getByText('40%', { exact: true })).toBeVisible();
-    expect(within(cards[2]).getAllByText('미제공')).toHaveLength(2);
-    expect(
-      within(screen.getByRole('list', { name: '상위 축' })).getAllByRole('listitem'),
-    ).toHaveLength(1);
-  });
-
-  it.each([null, {}, [], { extracted_culturefit: {} }])(
-    '분석이 비어 있으면 해당 회차 안내를 표시한다',
-    (empty) => {
-      renderAnalysis(empty);
-      expect(screen.getByRole('status')).toHaveTextContent('이 회차의 컬처핏 분석이 없습니다.');
-      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  it.each([
+    {},
+    { culturefit_style: null, top_two_axes: [], axes: [] },
+    {
+      axes: [{ key: 'conservation', percentage: null, sub_traits: [] }],
     },
-  );
+  ])('컬처핏 값이 모두 없으면 해당 회차 안내를 표시한다', (empty) => {
+    renderCulture(empty);
+    expect(screen.getByRole('status')).toHaveTextContent('이 회차의 컬처핏 분석이 없습니다.');
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
 
   it('다른 회차로 교체하면 열린 축 근거를 닫고 새 회차 값을 읽는다', () => {
-    const { rerender } = renderAnalysis(reportAnalysisA.culture_analysis);
+    const { rerender } = render(
+      <CultureFitPanel interviewSessionId="session-a" cultureFit={viewA.cultureFit} />,
+    );
     fireEvent.click(screen.getByRole('button', { name: '안정·질서 AI 스크립트 확인하기' }));
     expect(screen.getByRole('dialog', { name: '안정·질서 답변 근거' })).toBeVisible();
-    rerender(<CultureFitPanel interviewSessionId="session-b" report={reportAnalysisB} />);
+    rerender(<CultureFitPanel interviewSessionId="session-b" cultureFit={viewB.cultureFit} />);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '미제공' })).toBeVisible();
-    expect(within(screen.getAllByRole('article')[2]).getAllByText('0%')).toHaveLength(2);
   });
 });

@@ -1,12 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { apiRequest } from '../api-client';
-import { loadPostingInterviews, loadPostingReports } from '../reports-api';
+import { loadPostingInterviews, loadReportSummaries, toReportSummaries } from '../reports-api';
 
 vi.mock('../api-client', () => ({ apiRequest: vi.fn() }));
 
 const request = vi.mocked(apiRequest);
-const name = { companyName: '모래소프트', positionName: '개발자' };
 const recent = {
   interview_session_id: 'session-2',
   started_at: '2026-12-06T09:00:00.123456',
@@ -31,48 +30,55 @@ describe('공고별 리포트 조회', () => {
     ]);
     expect(request).toHaveBeenCalledWith('/api/job-postings/posting-1/interviews', { signal });
   });
+});
 
-  it('회차가 역순으로 도착해도 동명 공고를 공개 ID로 구별하고 0회 공고를 제외한다', async () => {
+describe('역량 리포트 목록 조회', () => {
+  beforeEach(() => request.mockReset());
+
+  const summary = {
+    posting_public_id: 'posting-a',
+    company_name: '카카오페이',
+    position_name: 'AI 서비스 기획',
+    interview_count: 2,
+    latest_interview_session_id: 'session-2',
+  };
+
+  it('목록 API를 한 번만 호출하고 서버 순서와 리포트 세션 수·최신 세션을 그대로 옮긴다', async () => {
     const signal = new AbortController().signal;
-    const first = Promise.withResolvers<{ data: (typeof recent)[] }>();
-    request
-      .mockResolvedValueOnce({
-        data: ['a', 'b', 'c'].map((postingPublicId) => ({ ...name, postingPublicId })),
-      })
-      .mockReturnValueOnce(first.promise)
-      .mockResolvedValueOnce({ data: [older] })
-      .mockResolvedValueOnce({ data: [] });
-    const loading = loadPostingReports(signal);
-    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(4));
-    first.resolve({ data: [recent] });
+    request.mockResolvedValue({
+      data: [summary, { ...summary, posting_public_id: 'posting-b', interview_count: 1 }],
+    });
+    await expect(loadReportSummaries(signal)).resolves.toEqual([
+      {
+        postingPublicId: 'posting-a',
+        companyName: '카카오페이',
+        positionName: 'AI 서비스 기획',
+        interviewCount: 2,
+        latestSessionId: 'session-2',
+      },
+      expect.objectContaining({ postingPublicId: 'posting-b', interviewCount: 1 }),
+    ]);
+    expect(request.mock.calls).toEqual([['/api/interview-reports', { signal }]]);
+  });
 
-    const reports = await loading;
+  it('형식이 깨진 항목만 버리고 빈 목록은 빈 배열로 돌려준다', () => {
     expect(
-      reports.map(({ postingPublicId, sessions }) => [
-        postingPublicId,
-        sessions[0].interviewSessionId,
+      toReportSummaries([
+        summary,
+        null,
+        { ...summary, interview_count: '2' },
+        { ...summary, interview_count: -1 },
+        { ...summary, latest_interview_session_id: '  ' },
+        { ...summary, company_name: undefined },
       ]),
-    ).toEqual([
-      ['a', 'session-2'],
-      ['b', 'session-1'],
-    ]);
-    expect(request.mock.calls).toEqual([
-      ['/api/job-postings', { signal }],
-      ...['a', 'b', 'c'].map((id) => [`/api/job-postings/${id}/interviews`, { signal }]),
-    ]);
+    ).toHaveLength(1);
+    expect(toReportSummaries([])).toEqual([]);
+    expect(toReportSummaries(null)).toEqual([]);
   });
 
-  it('공고가 없으면 회차 요청을 생략한다', async () => {
-    request.mockResolvedValueOnce({ data: [] });
-    await expect(loadPostingReports()).resolves.toEqual([]);
-    expect(request).toHaveBeenCalledTimes(1);
-  });
-
-  it('일부 회차 조회 실패는 빈 배열로 변환하지 않는다', async () => {
-    const error = new Error('공고 회차 조회 실패');
-    request
-      .mockResolvedValueOnce({ data: [{ ...name, postingPublicId: 'a' }] })
-      .mockRejectedValueOnce(error);
-    await expect(loadPostingReports()).rejects.toBe(error);
+  it('목록 조회 실패를 빈 목록으로 바꾸지 않는다', async () => {
+    const error = new Error('목록 조회 실패');
+    request.mockRejectedValueOnce(error);
+    await expect(loadReportSummaries()).rejects.toBe(error);
   });
 });

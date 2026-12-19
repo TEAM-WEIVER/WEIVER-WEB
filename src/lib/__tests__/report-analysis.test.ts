@@ -1,32 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { getReportReasons, getReportStatusMessage, getSkillFitScore } from '../report-analysis';
-import { getCultureFitStyle } from '../report-culture-style';
+import { getReportReasons, getReportStatusMessage } from '../report-analysis';
 
 describe('회차별 분석 값', () => {
-  it.each([
-    [0, 0, '공격적 혁신가'],
-    [0, -0.2, '포용적 혁신가'],
-    [-0.1, 0, '전략적 수호자'],
-    [-0.1, -0.2, '안정적 조력가'],
-  ])('좌표 (%s, %s)의 스타일은 %s이다', (x, y, expected) => {
-    expect(getCultureFitStyle({ culture_axis: { x_axis: x, y_axis: y } })).toBe(expected);
-  });
-
-  it.each([null, [], {}, { x_axis: 1 }, { x_axis: '0', y_axis: 1 }, { x_axis: 0, y_axis: NaN }])(
-    '비정상 좌표는 스타일이 없다',
-    (axis) => expect(getCultureFitStyle({ culture_axis: axis })).toBeNull(),
-  );
-
-  it('유한한 종합점수 원문과 누락을 구별한다', () => {
-    for (const score of [0, 77, 2.5]) {
-      expect(getSkillFitScore({ overall_score: score })).toBe(score);
-    }
-    for (const analysis of [null, [], {}, { overall_score: '77' }, { overall_score: Infinity }]) {
-      expect(getSkillFitScore(analysis)).toBeNull();
-    }
-  });
-
   it.each(['partial', 'failed', 'other'])(
     '미완료·미지원 상태 %s의 중간 결과를 숨긴다',
     (status) => {
@@ -37,7 +13,6 @@ describe('회차별 분석 값', () => {
           learning: { assessment_status: 'scored', score: 4, rationale: '임시 분석' },
         },
       };
-      expect(getSkillFitScore(analysis)).toBeNull();
       expect(getReportReasons(analysis)).toEqual([]);
     },
   );

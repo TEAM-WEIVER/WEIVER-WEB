@@ -1,56 +1,31 @@
 import type { Page } from '@playwright/test';
 
-export const reportPostings = [
+/** `GET /api/interview-reports` 응답. 리포트가 없는 공고는 서버가 내려주지 않는다. */
+export const reportSummaries = [
   {
-    postingPublicId: 'c846a78a-6570-4086-99d6-4f04eade05a1',
-    companyName: 'Orbit Labs',
-    positionName: 'UI 개발자',
-    sessions: [
-      {
-        interview_session_id: '33fa4ecb-02a6-4349-9b94-cef8d0f2c512',
-        started_at: '2026-12-05T10:00:00',
-        status: 'FINISHED',
-      },
-      {
-        interview_session_id: '33fa4ecb-02a6-4349-9b94-cef8d0f2c511',
-        started_at: '2026-11-29T09:30:00',
-        status: 'REPORT_COMPLETED',
-      },
-    ],
+    posting_public_id: 'c846a78a-6570-4086-99d6-4f04eade05a1',
+    company_name: 'Orbit Labs',
+    position_name: 'UI 개발자',
+    interview_count: 2,
+    latest_interview_session_id: '33fa4ecb-02a6-4349-9b94-cef8d0f2c511',
   },
   {
-    postingPublicId: 'c846a78a-6570-4086-99d6-4f04eade05a2',
-    companyName: '위버',
-    positionName: 'Platform Engineer',
-    sessions: [
-      {
-        interview_session_id: '33fa4ecb-02a6-4349-9b94-cef8d0f2c521',
-        started_at: '2026-12-03T11:00:00',
-        status: 'REPORT_COMPLETED',
-      },
-    ],
+    posting_public_id: 'c846a78a-6570-4086-99d6-4f04eade05a2',
+    company_name: '위버',
+    position_name: 'Platform Engineer',
+    interview_count: 1,
+    latest_interview_session_id: '33fa4ecb-02a6-4349-9b94-cef8d0f2c521',
   },
   {
-    postingPublicId: 'c846a78a-6570-4086-99d6-4f04eade05a3',
-    companyName: '공개채용',
-    positionName: '기획자',
-    sessions: [],
-  },
-  {
-    postingPublicId: 'c846a78a-6570-4086-99d6-4f04eade05a4',
-    companyName: 'Orbit Labs',
-    positionName: 'UI 개발자',
-    sessions: [
-      {
-        interview_session_id: '33fa4ecb-02a6-4349-9b94-cef8d0f2c541',
-        started_at: '2026-12-02T14:20:00',
-        status: 'REPORT_COMPLETED',
-      },
-    ],
+    posting_public_id: 'c846a78a-6570-4086-99d6-4f04eade05a4',
+    company_name: 'Orbit Labs',
+    position_name: 'UI 개발자',
+    interview_count: 1,
+    latest_interview_session_id: '33fa4ecb-02a6-4349-9b94-cef8d0f2c541',
   },
 ];
 
-export async function mockReportApis(page: Page, postings = reportPostings) {
+export async function mockReportApis(page: Page, summaries = reportSummaries) {
   const requests: string[] = [];
   // 회원 화면 공통 요청 외에는 모두 기록해, 목록에서 호출한 상세 API도 검출한다.
   const reportRequest = (url: URL) =>
@@ -66,23 +41,8 @@ export async function mockReportApis(page: Page, postings = reportPostings) {
   await page.route(reportRequest, (route) =>
     route.fulfill({ status: 501, json: { message: '예상하지 않은 API 요청입니다.' } }),
   );
-  await page.route('**/api/job-postings', (route) =>
-    route.fulfill({
-      json: {
-        data: postings.map(({ postingPublicId, companyName, positionName }) => ({
-          postingPublicId,
-          companyName,
-          positionName,
-        })),
-      },
-    }),
+  await page.route('**/api/interview-reports', (route) =>
+    route.fulfill({ json: { data: summaries } }),
   );
-  await page.route('**/api/job-postings/*/interviews', (route) => {
-    const id = new URL(route.request().url()).pathname.split('/').at(-2);
-    const posting = postings.find(({ postingPublicId }) => postingPublicId === id);
-    return posting
-      ? route.fulfill({ json: { data: posting.sessions } })
-      : route.fulfill({ status: 404, json: { message: '공고를 찾을 수 없습니다.' } });
-  });
   return requests;
 }

@@ -1,14 +1,13 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, within } from 'storybook/test';
 
-import { reportAnalysisA, reportAnalysisB } from '@/mocks/fixtures/report-analysis';
-
+import { viewA, viewB, viewOf } from '../_storybook/report-views';
 import { CultureFitPanel } from './culture-fit-panel';
 
 const meta = {
   title: 'Reports/CultureFitPanel',
   component: CultureFitPanel,
-  args: { interviewSessionId: 'session-a', report: reportAnalysisA },
+  args: { interviewSessionId: 'session-a', cultureFit: viewA.cultureFit },
   decorators: [
     (Story) => (
       <main className="mx-auto max-w-4xl p-4">
@@ -24,12 +23,17 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {};
 
 export const MissingValues: Story = {
-  args: { interviewSessionId: 'session-b', report: reportAnalysisB },
+  args: { interviewSessionId: 'session-b', cultureFit: viewB.cultureFit },
   globals: { viewport: { value: 'mobile1', isRotated: false } },
 };
 
 export const EmptyAnalysis: Story = {
-  args: { report: { ...reportAnalysisA, culture_analysis: {} } },
+  args: { cultureFit: viewOf({}).cultureFit },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByRole('status')).toHaveTextContent(
+      '이 회차의 컬처핏 분석이 없습니다.',
+    );
+  },
 };
 
 export const AxisEvidence: Story = {
