@@ -10,7 +10,13 @@ import {
 } from '@/pages/preparation/resume/_model/resume-sections';
 import { usePreparationStore } from '@/store/preparation-store';
 
-import { addJobPosting, allJobPostings, registeredJobPostings } from '../fixtures/job-postings';
+import {
+  addJobPosting,
+  allJobPostings,
+  registeredJobPostings,
+  updateJobPosting,
+  type MockJobPostingUpdate,
+} from '../fixtures/job-postings';
 import { reportPostingFixtures } from '../fixtures/report-postings';
 
 const ok = (data: unknown) => HttpResponse.json({ status: 'OK', code: 200, data, message: 'OK' });
@@ -125,6 +131,26 @@ function toMockPortfolio(
   } satisfies MockPortfolio;
 }
 
+const UPDATE_FIELDS = ['companyName', 'positionName', 'description'] as const;
+
+/** 서버 PATCH 검증과 같게 `{}`·공백 문자열·NUL·255자 초과·잘못된 URL을 거절한다. */
+function isJobPostingUpdate(value: unknown): value is MockJobPostingUpdate {
+  if (!value || typeof value !== 'object') return false;
+  const body = value as Record<string, unknown>;
+  const keys = [...UPDATE_FIELDS, 'url'].filter((key) => body[key] !== undefined);
+  if (!keys.length) return false;
+  const isText = (text: unknown, max?: number) =>
+    typeof text === 'string' &&
+    Boolean(text.trim()) &&
+    !text.includes('\0') &&
+    (max === undefined || text.length <= max);
+  if (body.companyName !== undefined && !isText(body.companyName, 255)) return false;
+  if (body.positionName !== undefined && !isText(body.positionName, 255)) return false;
+  if (body.description !== undefined && !isText(body.description)) return false;
+  if (body.url === undefined || body.url === null) return true;
+  return isText(body.url) && URL.canParse(String(body.url));
+}
+
 const postingNotFound = () =>
   HttpResponse.json(
     { errorCode: 'JOB_POSTING_NOT_FOUND', message: '공고를 찾을 수 없어요.' },
@@ -172,6 +198,27 @@ export const homeHandlers = [
     if (!isMember()) return unauthorized();
     const body = (await request.json()) as Parameters<typeof addJobPosting>[0];
     return ok({ postingPublicId: addJobPosting(body).postingPublicId });
+  }),
+  http.get('*/api/job-postings/:postingPublicId', async ({ params }) => {
+    if (!isMember()) return unauthorized();
+    await delay(150);
+    const posting = allJobPostings().find(
+      ({ postingPublicId }) => postingPublicId === params.postingPublicId,
+    );
+    return posting ? ok(posting) : postingNotFound();
+  }),
+  http.patch('*/api/job-postings/:postingPublicId', async ({ params, request }) => {
+    if (!isMember()) return unauthorized();
+    const postingId = String(params.postingPublicId);
+    if (!isPosting(postingId)) return postingNotFound();
+    const body = await request.json().catch(() => null);
+    if (!isJobPostingUpdate(body))
+      return apiError(400, 'VALIDATION_FAILED', '입력값을 확인해주세요.');
+    await delay(250);
+    const posting = updateJobPosting(postingId, body);
+    if (!posting) return postingNotFound();
+    // 회사명·포지션명·본문이 바뀌면 서버는 JD 버전을 올린다. mock은 버전을 보관하지 않는다.
+    return ok({ postingPublicId: posting.postingPublicId, jdVersion: 1 });
   }),
   http.get('*/api/job-postings/:postingPublicId/interviews', async ({ params }) => {
     if (!isMember()) return unauthorized();
