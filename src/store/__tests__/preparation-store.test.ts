@@ -125,18 +125,10 @@ describe('공고별 서류와 마스터본 분리', () => {
     const state = usePreparationStore.getState();
     for (const id of ['posting-a', 'posting-b']) {
       state.saveResume(id, { ...master, education: [{ ...master.education[0], school: id }] });
-      state.savePortfolio(id, {
-        items: [],
-        editingItem: {
-          id: null,
-          title: id,
-          file: new File(['pdf'], `${id}.pdf`, { type: 'application/pdf' }),
-        },
-      });
     }
     const current = usePreparationStore.getState();
     expect(current.resumes['posting-a'].education[0].school).toBe('posting-a');
-    expect(current.portfolios['posting-b'].editingItem?.file?.name).toBe('posting-b.pdf');
+    expect(current.resumes['posting-b'].education[0].school).toBe('posting-b');
   });
 
   it('공고 데이터가 남은 이전 저장값은 서류만 복원한다', async () => {
@@ -156,7 +148,8 @@ describe('공고별 서류와 마스터본 분리', () => {
     // 자기소개서는 서버가 원본이므로 이전 탭 저장값을 복원하지 않는다(#250).
     expect(usePreparationStore.getState()).not.toHaveProperty('coverLetters');
     expect(usePreparationStore.getState().resumes.old).toEqual(master);
-    expect(usePreparationStore.getState().portfolios).toEqual({});
+    // 포트폴리오는 서버가 원본이므로 스토어에 두지 않는다(#251).
+    expect(usePreparationStore.getState()).not.toHaveProperty('portfolios');
   });
 
   it('새 항목의 ID는 기존 항목 순서가 바뀌어도 유지되고 다른 공고와 공유되지 않는다', () => {
