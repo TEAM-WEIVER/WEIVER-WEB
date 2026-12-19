@@ -42,6 +42,16 @@ export const Default: Story = {
   },
 };
 
+export const HiddenSaveButton: Story = {
+  name: '하단 저장 버튼 숨김',
+  args: { hideSaveButton: true, onSaveDraft: undefined },
+  play: async ({ canvas, canvasElement }) => {
+    await expect(canvas.queryByRole('button', { name: '임시 저장' })).toBeNull();
+    // 버튼이 없으면 빈 구분선(footer)도 그리지 않는다.
+    await expect(canvasElement.querySelector('main footer')).toBeNull();
+  },
+};
+
 export const NotStarted: Story = {
   args: { progress: 0 },
   play: async ({ canvas }) => {
