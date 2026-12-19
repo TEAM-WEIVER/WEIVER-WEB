@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 import { apiRequest } from './api-client';
 
 export type ReportSessionSummary = {
@@ -6,13 +8,14 @@ export type ReportSessionSummary = {
   status: string;
 };
 
-type PostingSummary = {
+/** 역량 리포트 목록 카드 한 장(공고당 하나). */
+export type ReportSummary = {
   postingPublicId: string;
   companyName: string;
   positionName: string;
+  interviewCount: number;
+  latestSessionId: string;
 };
-
-export type PostingReport = PostingSummary & { sessions: ReportSessionSummary[] };
 
 type InterviewSummaryResponse = {
   interview_session_id: string;
@@ -36,17 +39,40 @@ export async function loadPostingInterviews(
   }));
 }
 
-export async function loadPostingReports(signal?: AbortSignal): Promise<PostingReport[]> {
-  const { data: postings } = await apiRequest<{ data: PostingSummary[] }>('/api/job-postings', {
-    signal,
+const reportSummary = z.object({
+  posting_public_id: z.string().trim().min(1),
+  company_name: z.string(),
+  position_name: z.string(),
+  interview_count: z.int().nonnegative(),
+  latest_interview_session_id: z.string().trim().min(1),
+});
+
+/** 서버 순서를 유지하고, 형식이 깨진 항목만 버린다. */
+export function toReportSummaries(data: unknown): ReportSummary[] {
+  if (!Array.isArray(data)) return [];
+  return data.flatMap((item) => {
+    const parsed = reportSummary.safeParse(item);
+    if (!parsed.success) return [];
+    const {
+      posting_public_id,
+      company_name,
+      position_name,
+      interview_count,
+      latest_interview_session_id,
+    } = parsed.data;
+    return [
+      {
+        postingPublicId: posting_public_id,
+        companyName: company_name,
+        positionName: position_name,
+        interviewCount: interview_count,
+        latestSessionId: latest_interview_session_id,
+      },
+    ];
   });
-  const reports = await Promise.all(
-    postings.map(async ({ postingPublicId, companyName, positionName }) => ({
-      postingPublicId,
-      companyName,
-      positionName,
-      sessions: await loadPostingInterviews(postingPublicId, signal),
-    })),
-  );
-  return reports.filter(({ sessions }) => sessions.length > 0);
+}
+
+export async function loadReportSummaries(signal?: AbortSignal): Promise<ReportSummary[]> {
+  const { data } = await apiRequest<{ data: unknown }>('/api/interview-reports', { signal });
+  return toReportSummaries(data);
 }

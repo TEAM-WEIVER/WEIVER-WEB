@@ -3,6 +3,10 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, within } from 'storybook/test';
 
 import type { InterviewReport, ReportCareer, ReportProfile } from '@/lib/report-detail-api';
+import type { ReportView } from '@/lib/report-view-api';
+import { legacyReportFit, reportFitA } from '@/mocks/fixtures/report-analysis';
+
+import { transcriptA, viewOf } from '../_storybook/report-views';
 
 import { type ReportTab, ReportSessionView } from './session-view';
 import { ReportCareers, ReportProfileHeader } from './summary';
@@ -69,12 +73,20 @@ const report: InterviewReport = {
   culture_analysis: { culture_axis: { x_axis: -1, y_axis: 1 } },
 };
 
+const view = viewOf({
+  ...reportFitA,
+  skill_fit: { ...reportFitA.skill_fit, overall_score: 77 },
+  culture_fit: { ...legacyReportFit.culture_fit },
+});
+
 function SummaryExample({
   report,
+  view,
   profile,
   careers,
 }: {
   report: InterviewReport | null;
+  view: ReportView | null;
   profile: ReportProfile | null;
   careers: ReportCareer[] | null;
 }) {
@@ -89,6 +101,8 @@ function SummaryExample({
           status: report ? 'REPORT_COMPLETED' : 'REPORT_REQUESTED',
           report,
         }}
+        view={view}
+        loadTranscript={async () => transcriptA}
         tab={tab}
         onTabChange={setTab}
         header={<ReportProfileHeader profile={profile} />}
@@ -102,7 +116,7 @@ const meta = {
   title: 'Pages/Reports/SessionSummary',
   component: SummaryExample,
   parameters: { layout: 'fullscreen' },
-  args: { report, profile, careers },
+  args: { report, view, profile, careers },
 } satisfies Meta<typeof SummaryExample>;
 export default meta;
 type Story = StoryObj<typeof meta>;
@@ -114,10 +128,11 @@ export const Populated: Story = {
     await expect(
       canvas.getByText('예약 완료율의 분모와 분자를 정확하게 설명했습니다.'),
     ).toBeVisible();
-    await expect(canvas.getAllByRole('listitem')).toHaveLength(2);
+    await expect(within(canvas.getByRole('tabpanel')).getAllByRole('listitem')).toHaveLength(2);
     const panel = within(canvas.getByRole('complementary', { name: '선택 회차 평가 정보' }));
     await expect(panel.getByText('77')).toBeVisible();
     await expect(panel.getByText('전략적 수호자')).toBeVisible();
+    await expect(panel.getByText('현재 프로필 기준')).toBeVisible();
     await userEvent.click(canvas.getByRole('tab', { name: '스킬핏' }));
     await expect(canvas.getByRole('tabpanel', { name: '스킬핏' })).toBeVisible();
     await expect(panel.getByText('77')).toBeVisible();
@@ -139,6 +154,10 @@ export const Partial: Story = {
         },
       },
     },
+    view: viewOf({
+      ...legacyReportFit,
+      skill_fit: { ...legacyReportFit.skill_fit, overall_score: 20 },
+    }),
     careers: null,
     profile: { ...profile, email: null, phoneNumber: null },
   },
@@ -147,12 +166,12 @@ export const Partial: Story = {
     await expect(canvas.getByText('미평가')).toBeVisible();
     await expect(canvas.getAllByText('사유 미제공')).toHaveLength(6);
     await expect(canvas.getByText('경력 정보 미제공')).toBeVisible();
-    await expect(within(canvas.getByRole('complementary')).getByText('0')).toBeVisible();
+    await expect(within(canvas.getByRole('complementary')).getByText('20')).toBeVisible();
   },
 };
 
 export const Preparing: Story = {
-  args: { report: null, careers: [], profile: null },
+  args: { report: null, view: null, careers: [], profile: null },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole('status')).toHaveTextContent(

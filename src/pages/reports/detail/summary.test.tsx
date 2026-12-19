@@ -2,7 +2,9 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { ReportCareer } from '@/lib/report-detail-api';
+import { legacyReportFit } from '@/mocks/fixtures/report-analysis';
 
+import { viewA, viewOf } from '../_storybook/report-views';
 import { SkillFitPanel } from './skill-fit-panel';
 import { ReportCareers, ReportProfileHeader, ReportScorePanel, ReportSummary } from './summary';
 
@@ -48,7 +50,19 @@ describe('회차 요약과 공통 평가 패널', () => {
         },
       },
     };
-    const { rerender } = render(<SkillFitPanel report={report} interviewSessionId="legacy" />);
+    const skillFit = viewOf({
+      ...legacyReportFit,
+      skill_fit: { ...legacyReportFit.skill_fit, competencies: [] },
+    }).skillFit;
+    const { rerender } = render(
+      <SkillFitPanel
+        interviewSessionId="legacy"
+        skillFit={skillFit}
+        report={report}
+        transcript={{ status: 'loading' }}
+        onRetryTranscript={() => {}}
+      />,
+    );
     const card = within(screen.getByRole('article', { name: '성장가능성' }));
     expect(card.getByText('미평가')).toBeVisible();
     expect(card.getByText('평가 사유 미제공')).toBeVisible();
@@ -73,22 +87,28 @@ describe('회차 요약과 공통 평가 패널', () => {
     expect(screen.queryByRole('term')).toBeNull();
   });
 
-  it('0점과 경계 좌표를 표시하고 결과가 없어지면 같은 패널의 값을 모두 비운다', () => {
-    const { rerender } = render(
-      <ReportScorePanel
-        report={{
-          skill_analysis: { overall_score: 0 },
-          culture_analysis: { culture_axis: { x_axis: 0, y_axis: 0 } },
-        }}
-      />,
-    );
+  it('/report의 점수·스타일·기술스택 키워드를 보이고 결과가 없어지면 같은 패널의 값을 모두 비운다', () => {
+    const { rerender } = render(<ReportScorePanel view={viewA} />);
     const panel = within(screen.getByRole('complementary', { name: '선택 회차 평가 정보' }));
-    expect(panel.getByText('0')).toBeVisible();
+    expect(panel.getByText('77')).toBeVisible();
     expect(panel.getByText('공격적 혁신가')).toBeVisible();
+    expect(panel.getByText('현재 프로필 기준')).toBeVisible();
+    expect(
+      within(panel.getByRole('list', { name: '기술스택 키워드 목록' }))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['React', 'TypeScript']);
+    expect(panel.queryByText('미제공')).toBeNull();
+
+    rerender(<ReportScorePanel view={viewOf(legacyReportFit)} />);
+    expect(panel.getByText('73')).toBeVisible();
+    expect(panel.getByText('전략적 수호자')).toBeVisible();
     expect(panel.getByText('미제공')).toBeVisible();
-    rerender(<ReportScorePanel report={null} />);
+    expect(panel.queryByText('현재 프로필 기준')).toBeNull();
+
+    rerender(<ReportScorePanel view={null} />);
     expect(panel.getAllByText('미제공')).toHaveLength(3);
-    expect(panel.queryByText('0')).toBeNull();
+    expect(panel.queryByText('73')).toBeNull();
   });
 });
 

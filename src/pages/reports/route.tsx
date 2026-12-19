@@ -1,11 +1,13 @@
 import { useSyncExternalStore } from 'react';
 
 import { useApiResource } from '@/hooks/use-api-resource';
-import { loadPostingReports } from '@/lib/reports-api';
+import { loadReportSummaries } from '@/lib/reports-api';
 import { HeaderPoints } from '@/pages/home/_components/points-summary';
-import { useNavigate } from 'react-router';
+import { Navigate, useNavigate } from 'react-router';
+import { LOGIN_PATH } from '@/lib/auth-paths';
 import { reportDetailPath } from '@/lib/report-paths';
 
+import { needsLogin } from './detail/needs-login';
 import { useReportNavigation } from './report-navigation';
 import ReportsPage from './page';
 
@@ -26,14 +28,15 @@ export function ReportHeaderPoints() {
 export default function ReportsRoute() {
   const navigate = useNavigate();
   const navigation = useReportNavigation();
-  const { state, retry } = useApiResource(loadPostingReports);
+  const { state, retry } = useApiResource(loadReportSummaries);
+  if (needsLogin(state)) return <Navigate to={LOGIN_PATH} replace />;
   return (
     <ReportsPage
       state={state}
       onRetry={retry}
       onOpenReport={(report) => {
         navigation?.selectReport(report);
-        navigate(reportDetailPath(report.sessions[0].interviewSessionId));
+        navigate(reportDetailPath(report.latestSessionId));
       }}
     />
   );
