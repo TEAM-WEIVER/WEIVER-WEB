@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mockCoverLetterApis } from './mocks/cover-letter';
 import { mockInterviewSocket } from './mocks/interview-socket';
 import { mockJobPostingApis } from './mocks/job-postings';
+import { mockPortfolioApis } from './mocks/portfolio';
 
 test.use({
   launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] },
@@ -29,8 +30,10 @@ async function mockMember(page: Page) {
       description: 'React 서비스 개발',
     },
   ]);
-  // 공고 상세가 자기소개서 상태를 조회한다.
-  await mockCoverLetterApis(page, () => postings.map(({ postingPublicId }) => postingPublicId));
+  // 공고 상세가 자기소개서·포트폴리오 상태를 조회한다.
+  const postingIds = () => postings.map(({ postingPublicId }) => postingPublicId);
+  await mockCoverLetterApis(page, postingIds);
+  await mockPortfolioApis(page, postingIds);
   await page.addInitScript(() => {
     sessionStorage.setItem('weiver.auth.role', 'APPLICANT');
     const inspection: MediaInspection = { requests: [], streams: [] };

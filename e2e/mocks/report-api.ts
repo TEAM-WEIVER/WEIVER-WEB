@@ -31,9 +31,7 @@ export async function mockReportApis(page: Page, summaries = reportSummaries) {
   const reportRequest = (url: URL) =>
     url.pathname.startsWith('/api/') &&
     !url.pathname.startsWith('/api/auth/') &&
-    !['/api/applicants', '/api/home/points', '/api/home/postings', '/api/resumes/master'].includes(
-      url.pathname,
-    );
+    !['/api/applicants', '/api/resumes/master'].includes(url.pathname);
   page.on('request', (request) => {
     const url = new URL(request.url());
     if (reportRequest(url)) requests.push(url.pathname);

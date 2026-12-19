@@ -2,7 +2,6 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
 import type { ResumeDraft } from '@/pages/preparation/resume/_model/resume-sections';
-import type { PortfolioDraft } from '@/pages/preparation/portfolio/portfolio-editor';
 import {
   advanceResumeSource,
   withResumeEntryIds,
@@ -15,14 +14,12 @@ type PreparationState = {
   masterResume?: ResumeDraft;
   resumes: Record<string, ResumeDraft>;
   resumeSources: Record<string, ResumeSource>;
-  portfolios: Record<string, PortfolioDraft>;
   saveMasterResume: (draft: ResumeDraft) => void;
   saveResume: (
     postingId: string,
     draft: ResumeDraft,
     options?: SaveResumeOptions,
   ) => ResumeSource | undefined;
-  savePortfolio: (postingId: string, draft: PortfolioDraft) => void;
   reset: () => void;
 };
 
@@ -30,7 +27,6 @@ const initialState = {
   masterResume: undefined,
   resumes: {},
   resumeSources: {},
-  portfolios: {},
 };
 
 /** API 계약 확정 전의 탭 단위 임시 데이터. 서버에 등록/저장하지 않는다. */
@@ -63,11 +59,6 @@ export const usePreparationStore = create<PreparationState>()(
         }
         return nextSource;
       },
-      // File은 JSON으로 복원할 수 없으므로 현재 페이지 세션의 메모리에만 보관한다.
-      savePortfolio: (postingId, draft) =>
-        set((state) => ({
-          portfolios: { ...state.portfolios, [postingId]: draft },
-        })),
       reset: () => set(initialState),
     }),
     {
@@ -75,7 +66,7 @@ export const usePreparationStore = create<PreparationState>()(
       version: 1,
       storage: createJSONStorage(() => sessionStorage),
       // TODO(#153): 공고 ID별 서류·마스터본 조회/저장 API로 교체한다.
-      // 자기소개서는 서버가 원본이다(#250). 이전에 남은 `coverLetters`는 복원하지 않는다.
+      // 자기소개서(#250)·포트폴리오(#251)는 서버가 원본이다. 이전에 남은 `coverLetters`는 복원하지 않는다.
       partialize: ({ masterResume, resumes, resumeSources }) => ({
         masterResume,
         resumes,

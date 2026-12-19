@@ -1,8 +1,5 @@
 import type { DocumentStatus } from '@/lib/document-progress';
-import type {
-  ApplicationDocument,
-  JobPostingSummary,
-} from '@/pages/preparation/_types/job-posting-detail';
+import type { JobPostingSummary } from '@/pages/preparation/_types/job-posting-detail';
 
 /** API 계약과 독립적인 화면 상태. 미연결은 빈 데이터와 구분한다. */
 export type HomeSectionState<Data> =
@@ -22,10 +19,8 @@ export type HomePoints = {
   interviewCost?: number;
 };
 
-export type HomeJobPosting = JobPostingSummary & {
-  documents: ApplicationDocument[];
-  interviewCount: number;
-};
+/** 서버 목록에 서류 상태·면접 횟수가 없으므로 공고 요약만 보인다. */
+export type HomeJobPosting = JobPostingSummary;
 
 export type HomePostings = {
   postings: HomeJobPosting[];

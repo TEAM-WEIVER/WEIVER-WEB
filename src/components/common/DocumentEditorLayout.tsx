@@ -26,7 +26,10 @@ export type DocumentEditorLayoutProps = {
   progress: number;
   /** 저장 중에는 하단 저장 버튼과 서류 탭 이동을 막는다. */
   isSaving?: boolean;
-  onSaveDraft: () => void;
+  /** 하단 저장 버튼을 누르면 호출한다. `hideSaveButton`이면 쓰지 않는다. */
+  onSaveDraft?: () => void;
+  /** 화면 안에서 저장하는 서류(포트폴리오)는 하단 저장 버튼을 숨긴다. */
+  hideSaveButton?: boolean;
   /** 하단 저장 버튼 문구 */
   saveLabel?: string;
   children: ReactNode;
@@ -42,6 +45,7 @@ export function DocumentEditorLayout({
   progress,
   isSaving = false,
   onSaveDraft,
+  hideSaveButton = false,
   saveLabel = '임시 저장',
   children,
   footerActions,
@@ -126,12 +130,16 @@ export function DocumentEditorLayout({
 
         <main className="min-w-0">
           {children}
-          <footer className="border-border-light mt-10 flex flex-wrap justify-end gap-3 border-t pt-5">
-            <Button type="button" size="xs" disabled={isSaving} onClick={() => onSaveDraft()}>
-              {saveLabel}
-            </Button>
-            {footerActions}
-          </footer>
+          {hideSaveButton && !footerActions ? null : (
+            <footer className="border-border-light mt-10 flex flex-wrap justify-end gap-3 border-t pt-5">
+              {hideSaveButton ? null : (
+                <Button type="button" size="xs" disabled={isSaving} onClick={() => onSaveDraft?.()}>
+                  {saveLabel}
+                </Button>
+              )}
+              {footerActions}
+            </footer>
+          )}
         </main>
       </div>
     </div>
