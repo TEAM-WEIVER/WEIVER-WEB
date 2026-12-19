@@ -255,10 +255,14 @@ export function PreparationDocumentRoute({ document }: { document: EditorDocumen
             onDocumentChange={onDocumentChange}
             onSave={async (draft) => {
               const key = editorKey;
+              const path = window.location.pathname;
               try {
                 await saveCoverLetter(draft);
               } catch (saveError) {
-                if (activeEditor.current !== key) coverLetterSaveFailed();
+                // 라우터는 주소를 먼저 바꾸고 화면은 나중에 바꿀 수 있다. 주소가 바뀌었으면
+                // 편집기가 곧 사라지므로 에디터 안 문구 대신 토스트로 알린다.
+                const left = activeEditor.current !== key || window.location.pathname !== path;
+                if (left) coverLetterSaveFailed();
                 throw saveError;
               }
               coverLetterSaved();
