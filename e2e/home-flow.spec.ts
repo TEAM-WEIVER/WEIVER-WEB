@@ -96,7 +96,9 @@ test('홈 요청 실패와 빈 데이터를 구분하고 이력서 재시도만 
   });
   await page.goto('/home');
   await expect(page.getByRole('alert')).toContainText('이력서 관리 정보를 불러오지 못했어요.');
-  await expect(page.getByRole('region', { name: '내 포인트' }).getByText('300P')).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: '내 포인트' }).getByText('포인트 기능을 준비 중이에요.'),
+  ).toBeVisible();
   await expect(page.getByText(/아직 준비 중인 지원 공고가 없어요/)).toBeVisible();
   await page.getByRole('button', { name: '이력서 관리 다시 불러오기' }).click();
   await expect(page.getByRole('button', { name: '이력서 작성하기' })).toBeVisible();

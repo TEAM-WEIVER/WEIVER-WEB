@@ -1,7 +1,6 @@
 import { delay, http, HttpResponse } from 'msw';
 
-import { toCoverLetterDocumentStatus, type CoverLetterStatus } from '@/lib/cover-letter-api';
-import { getPostingDocuments } from '@/lib/preparation-documents';
+import type { CoverLetterStatus } from '@/lib/cover-letter-api';
 import { ANSWER_MAX_LENGTH } from '@/pages/preparation/cover-letter/_model/cover-letter';
 import { hasMasterResume } from '@/pages/preparation/resume/_model/master-resume';
 import {
@@ -103,30 +102,6 @@ export const homeHandlers = [
     } catch {
       return HttpResponse.json({ message: '저장하지 못했어요.' }, { status: 500 });
     }
-  }),
-  http.get('*/api/home/points', async () => {
-    await delay(150);
-    return isMember() ? ok({ balance: 300, interviewCost: 100 }) : unauthorized();
-  }),
-  http.get('*/api/home/postings', async () => {
-    await delay(150);
-    if (!isMember()) return unauthorized();
-    const state = usePreparationStore.getState();
-    const registered = registeredJobPostings();
-    return ok({
-      total: registered.length,
-      postings: registered.slice(0, 3).map(({ postingPublicId, companyName, positionName }) => ({
-        id: postingPublicId,
-        companyName,
-        positionName,
-        documents: getPostingDocuments(
-          state,
-          postingPublicId,
-          toCoverLetterDocumentStatus(essayOf(postingPublicId).status),
-        ),
-        interviewCount: 0,
-      })),
-    });
   }),
   http.get('*/api/job-postings', async () => {
     if (!isMember()) return unauthorized();
